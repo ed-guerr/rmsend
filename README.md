@@ -141,6 +141,18 @@ lines.
   format (`.rm` v6, via `rmscene`/`rmc`). Prove it on one annotated article
   before building the rest.
 
+### Ideas to explore later
+
+- **Margin questions, answered.** Write "?" in a margin or circle a term. On
+  the next sync, a local model answers and adds an answers page to the end of
+  the document. No developer mode needed.
+- **Hand-drawn symbols as commands.** ☐ → to-do item, ★ → vault note,
+  → → calendar event. The vision model reads the symbols during `pull`. No
+  developer mode needed.
+- **Answers in ink.** An AppLoad app on the device sends the page to the Mac's
+  local model (llama-server) and draws the reply back in ink, like
+  riddle and ghostwriter. Needs developer mode.
+
 ## Known limits
 
 - Reflowed pages drop the PDF's links. Cropped pages keep web links.
