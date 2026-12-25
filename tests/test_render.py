@@ -1,0 +1,63 @@
+import pymupdf
+import pytest
+from PIL import Image
+
+from rmsend import render
+
+
+def _doc(tmp_path, body, **kw):
+    return render.Doc(title=kw.pop("title", "A Title"), body=body, resource_dir=tmp_path, **kw)
+
+
+def test_pdf_is_move_sized_with_title_block(tmp_path):
+    out = render.to_pdf(_doc(tmp_path, "Hello *world*.\n\n$$E = mc^2$$\n",
+                             authors=["Ada Lovelace"], source="https://example.com/a",
+                             published="2026-01-02"), tmp_path / "a.pdf")
+    page = pymupdf.open(out)[0]
+    mm = 25.4 / 72
+    assert page.rect.width * mm == pytest.approx(91.8, abs=0.1)
+    assert page.rect.height * mm == pytest.approx(163.2, abs=0.1)
+    text = page.get_text()
+    for expected in ("A Title", "Ada Lovelace", "example.com", "2026-01-02", "Hello"):
+        assert expected in text
+    assert any(l.get("uri") == "https://example.com/a" for l in page.get_links())
+
+
+def test_notes_margin_narrows_the_text(tmp_path):
+    body = "word " * 400
+    plain = render.to_pdf(_doc(tmp_path, body), tmp_path / "p.pdf")
+    wide = render.to_pdf(_doc(tmp_path, body), tmp_path / "w.pdf", notes_margin=True)
+    assert len(pymupdf.open(wide)) > len(pymupdf.open(plain))
+
+
+def test_images_brackets_missing_remote_and_webp(tmp_path):
+    Image.new("RGB", (40, 30), "red").save(tmp_path / "pic.webp")
+    Image.new("RGB", (40, 30), "blue").save(tmp_path / "pic.bmp")
+    body = ("![alt with [brackets] inside](pic.webp)\n\n"
+            "![odd format](pic.bmp)\n\n"
+            "![gone](missing.png)\n\n"
+            "![remote](https://example.com/x.png)\n\n"
+            "Talk to @someone about it.\n")
+    out = render.to_pdf(_doc(tmp_path, body), tmp_path / "i.pdf")
+    doc = pymupdf.open(out)
+    assert sum(len(p.get_images()) for p in doc) == 2
+    text = "".join(p.get_text() for p in doc)
+    assert "[gone]" in text and "[remote]" in text and "@someone" in text
+
+
+def test_wide_equation_and_table_stay_on_the_page(tmp_path):
+    eq = "$$" + " + ".join(f"x_{{{i}}}^{{{i}}}" for i in range(40)) + "$$\n\n"
+    table = "| a | b | c |\n|---|---|---|\n| " + " | ".join(["$\\int_0^\\infty e^{-x^2} dx$"] * 3) + " |\n"
+    out = render.to_pdf(_doc(tmp_path, eq + table), tmp_path / "e.pdf")
+    for page in pymupdf.open(out):
+        for d in page.get_drawings():
+            assert d["rect"].x1 <= page.rect.width + 0.5
+        for b in page.get_text("dict")["blocks"]:
+            for l in b.get("lines", []):
+                assert l["bbox"][2] <= page.rect.width + 0.5
+
+
+def test_epub(tmp_path):
+    out = render.to_epub(_doc(tmp_path, "# Part\n\nText.\n", source="https://example.com/a"),
+                         tmp_path / "a.epub")
+    assert out.read_bytes()[:2] == b"PK"

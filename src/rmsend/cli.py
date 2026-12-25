@@ -1,0 +1,226 @@
+"""rmsend: send articles, notes and PDFs to a reMarkable Paper Pro Move."""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+from urllib.parse import urlparse
+
+import requests
+
+from . import config as config_mod
+from . import pdftools, render, upload, webclip
+from .notes import load_note
+
+USAGE = """\
+rmsend URL|FILE [URL|FILE ...] [options]
+rmsend setup      pair with the reMarkable cloud (once)
+rmsend doctor     check that everything rmsend needs is installed
+"""
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="rmsend", usage=USAGE,
+        description="Send web articles, Markdown notes and PDFs to a reMarkable Paper Pro Move.",
+        epilog=f"Defaults come from {config_mod.CONFIG_PATH}.")
+    p.add_argument("inputs", nargs="+", metavar="URL|FILE")
+    fmt = p.add_mutually_exclusive_group()
+    fmt.add_argument("--pdf", dest="format", action="store_const", const="pdf",
+                     help="make a PDF sized for the Move (default)")
+    fmt.add_argument("--epub", dest="format", action="store_const", const="epub",
+                     help="make a reflowable EPUB")
+    dest = p.add_mutually_exclusive_group()
+    dest.add_argument("--cloud", dest="upload", action="store_const", const="cloud",
+                      help="upload through the reMarkable cloud (default)")
+    dest.add_argument("--usb", dest="upload", action="store_const", const="usb",
+                      help="upload over USB (USB web interface must be on)")
+    dest.add_argument("--no-upload", dest="upload", action="store_const", const="none",
+                      help="only make the file")
+    p.add_argument("-f", "--folder", help="device folder for cloud uploads (default: /Inbox)")
+    p.add_argument("--notes-margin", action=argparse.BooleanOptionalAction, default=None,
+                   help="wide right margin for handwritten notes")
+    p.add_argument("--reflow", action="store_true",
+                   help="PDFs: turn two-column papers into one column")
+    p.add_argument("--no-crop", action="store_true", help="PDFs: send as they are")
+    p.add_argument("--no-save-md", action="store_true",
+                   help="articles: don't save the Markdown note")
+    p.add_argument("-t", "--tag", action="append", default=[],
+                   help="articles: extra tag for the saved note; repeatable")
+    p.add_argument("--full-page", action="store_true",
+                   help="articles: convert the whole page, not just the detected article")
+    return p
+
+
+# ------------------------------------------------------------------------ inputs
+
+
+FILE_EXTS = (".pdf", ".epub", ".md", ".markdown")
+
+
+def _is_url(value: str) -> bool:
+    if Path(value).expanduser().exists():
+        return False
+    if "://" not in value and value.lower().endswith(FILE_EXTS) and "/" not in value:
+        return False  # a file name (maybe mistyped), not a site
+    parsed = urlparse(value if "://" in value else "https://" + value)
+    return parsed.scheme in ("http", "https") and "." in parsed.netloc
+
+
+def _output_for(cfg: config_mod.Config, title: str, fallback: str, ext: str) -> Path:
+    cfg.output_path.mkdir(parents=True, exist_ok=True)
+    # Generated copies: a re-send replaces the old file (the device keeps its own).
+    name = webclip.note_filename(title, fallback)[: -len(".md")] + ext
+    return cfg.output_path / name
+
+
+def _note_path(md_dir: Path, name: str, url: str) -> Path:
+    """Re-sending an article updates its note; a different article with the
+    same title gets 'Title (2).md'."""
+    candidate = md_dir / name
+    source_line = f"source: {webclip._yaml_str(url)}\n"
+    n = 2
+    while candidate.exists():
+        try:
+            if source_line in candidate.read_text(encoding="utf-8"):
+                return candidate
+        except (OSError, UnicodeDecodeError):
+            pass
+        candidate = md_dir / f"{Path(name).stem} ({n}).md"
+        n += 1
+    return candidate
+
+
+def article(url: str, args, cfg, session, tmp: Path) -> Path:
+    if "://" not in url:
+        url = "https://" + url
+    html, final_url = webclip.fetch(url, session)
+    page = webclip.parse_page(html, final_url, full_page=args.full_page,
+                              tags=tuple(args.tag), keep_data_images=True)
+    fallback = urlparse(final_url).netloc
+
+    md_dir = None if args.no_save_md else cfg.markdown_path
+    if md_dir:
+        md_dir.mkdir(parents=True, exist_ok=True)
+        note = _note_path(md_dir, webclip.note_filename(page.clip.title, fallback), final_url)
+        attach = md_dir / "attachments"
+    else:
+        note = tmp / "article.md"
+        attach = tmp / "attachments"
+    count = webclip.download_images(page.article, final_url, attach, note.parent, session,
+                                    30, page.svgs)
+    clip = page.finish()
+    if md_dir:
+        note.write_text(webclip.render(clip), encoding="utf-8")
+        print(f"  note: {note}" + (f" (+{count} image(s))" if count else ""))
+
+    doc = render.Doc(title=clip.title or fallback, body=clip.body, resource_dir=note.parent,
+                     authors=clip.authors, source=clip.url, published=clip.published)
+    return _render_doc(doc, args, cfg, fallback)
+
+
+def _render_doc(doc: render.Doc, args, cfg, fallback: str) -> Path:
+    fmt = args.format or cfg.format
+    out = _output_for(cfg, doc.title, fallback, "." + fmt)
+    if fmt == "epub":
+        return render.to_epub(doc, out)
+    margin = cfg.notes_margin if args.notes_margin is None else args.notes_margin
+    return render.to_pdf(doc, out, notes_margin=margin)
+
+
+def markdown_file(path: Path, args, cfg) -> Path:
+    return _render_doc(load_note(path), args, cfg, path.stem)
+
+
+def pdf_file(path: Path, args, cfg) -> Path:
+    if args.no_crop and not args.reflow:
+        return path
+    out = _output_for(cfg, path.stem, "document", ".pdf")
+    if args.reflow:
+        try:
+            return pdftools.reflow(path, out)
+        except pdftools.NotTwoColumn as exc:
+            print(f"  doesn't look like a two-column paper ({exc}); cropping margins instead")
+    return pdftools.crop(path, out)
+
+
+def make(item: str, args, cfg, session, tmp: Path) -> Path:
+    if _is_url(item):
+        return article(item, args, cfg, session, tmp)
+    path = Path(item).expanduser()
+    if not path.is_file():
+        raise ValueError(f"no such file: {item}")
+    ext = path.suffix.lower()
+    if ext == ".pdf":
+        return pdf_file(path, args, cfg)
+    if ext in (".md", ".markdown"):
+        return markdown_file(path, args, cfg)
+    if ext == ".epub":
+        return path
+    raise ValueError(f"don't know how to send {ext or 'this'} files (PDF, EPUB, Markdown or a URL)")
+
+
+def send(file: Path, how: str, folder: str) -> str:
+    if how == "cloud":
+        name = upload.cloud_upload(file, folder)
+        return f"uploaded to {folder.rstrip('/') or ''}/{name} (cloud)"
+    if how == "usb":
+        return f"uploaded {upload.usb_upload(file)} over USB"
+    return "not uploaded"
+
+
+# ---------------------------------------------------------------------- commands
+
+
+def doctor() -> int:
+    ok = True
+    for tool, hint in (("pandoc", "brew install pandoc"), ("typst", "brew install typst"),
+                       ("rmapi", "see README.md (Installing rmapi)")):
+        path = shutil.which(tool)
+        print(f"{'ok ' if path else 'MISSING'}  {tool:7} {path or hint}")
+        ok &= bool(path)
+    paired = upload.is_paired()
+    print(f"{'ok ' if paired else 'no '}  cloud   {'paired' if paired else 'not paired: run rmsend setup'}"
+          f" ({upload.token_path()})")
+    usb = upload.usb_available(timeout=1)
+    print(f"{'ok ' if usb else 'no '}  usb     {'device reachable' if usb else 'device not connected'}")
+    print(f"     config  {config_mod.CONFIG_PATH}")
+    return 0 if ok else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    try:
+        cfg = config_mod.load()
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if argv[:1] == ["setup"]:
+        return upload.pair()
+    if argv[:1] == ["doctor"]:
+        return doctor()
+
+    args = build_parser().parse_args(argv)
+    how = args.upload or cfg.upload
+    folder = args.folder or cfg.folder
+    session = webclip.new_session()
+    failed = 0
+    for item in args.inputs:
+        print(item)
+        try:
+            with tempfile.TemporaryDirectory(prefix="rmsend-") as t:
+                out = make(item, args, cfg, session, Path(t))
+                print(f"  file: {out}")
+                print(f"  {send(out, how, folder)}")
+        except (requests.RequestException, ValueError, render.RenderError,
+                upload.UploadError, RuntimeError) as exc:
+            print(f"  error: {exc}", file=sys.stderr)
+            failed += 1
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
