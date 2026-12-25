@@ -125,6 +125,22 @@ keeps the text as real, highlightable text. It detects a centred gutter, keeps
 full-width parts (title, abstract, wide figures) in order, and cuts only between
 lines.
 
+## Next steps
+
+**Round trip: get annotations back into the vault** (`rmsend pull`)
+
+- **Highlights → article notes.** Download annotated documents with
+  rmapi and pull out highlights and margin notes. Append them to the matching
+  note in the articles folder (matched by the `source:` URL rmsend
+  already writes).
+- **Handwritten notebooks → the notebooks folder.** Render pages, turn the
+  handwriting into text with Claude's image reading, and file each page using
+  the vault templates (templates in your vault).
+- **Sketches → Mermaid diagrams** (Mermaid is a text format Obsidian renders as diagrams).
+- Main risk to check first: pulling highlights out of the Paper Pro's notebook
+  format (`.rm` v6, via `rmscene`/`rmc`). Prove it on one annotated article
+  before building the rest.
+
 ## Known limits
 
 - Reflowed pages drop the PDF's links. Cropped pages keep web links.
