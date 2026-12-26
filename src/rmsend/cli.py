@@ -46,8 +46,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-f", "--folder", help="device folder for cloud uploads (default: /Inbox)")
     p.add_argument("--notes-margin", action=argparse.BooleanOptionalAction, default=None,
                    help="wide right margin for handwritten notes")
-    p.add_argument("--reflow", action="store_true",
-                   help="PDFs: turn two-column papers into one column")
+    layout = p.add_mutually_exclusive_group()
+    layout.add_argument("--reflow", action="store_true",
+                        help="PDFs: turn two-column papers into one column")
+    layout.add_argument("--sideways", action="store_true",
+                        help="PDFs: wide strips for reading with the device turned sideways")
+    p.add_argument("--turned", action="store_true",
+                   help="with --sideways: store strips as upright pages turned a quarter "
+                        "(for readers that don't rotate wide pages)")
+    p.add_argument("--no-check", action="store_true",
+                   help="PDFs: skip comparing --reflow/--sideways output with the original")
     p.add_argument("--no-crop", action="store_true", help="PDFs: send as they are")
     p.add_argument("--no-save-md", action="store_true",
                    help="articles: don't save the Markdown note")
@@ -143,16 +151,22 @@ def markdown_file(path: Path, args, cfg) -> Path:
 
 
 def pdf_file(path: Path, args, cfg) -> Path:
-    if args.no_crop and not args.reflow:
+    if args.no_crop and not (args.reflow or args.sideways):
         return path
     out = _output_for(cfg, path.stem, "document", ".pdf")
+    report = lambda msg: print(f"  {msg}")  # noqa: E731
+    if args.sideways:
+        return pdftools.sideways(path, out, device=_device(args, cfg),
+                                 rotate=90 if args.turned else 0,
+                                 verify=not args.no_check, report=report)
     if args.reflow:
         device = _device(args, cfg)
         if device.name == "Paper Pro":
             print("  note: on the 11.8\" Paper Pro, reflowed columns show text about twice its "
                   "printed size; plain cropping is often easier to read")
         try:
-            return pdftools.reflow(path, out, device=device)
+            return pdftools.reflow(path, out, device=device, verify=not args.no_check,
+                                   report=report)
         except pdftools.NotTwoColumn as exc:
             print(f"  doesn't look like a two-column paper ({exc}); cropping margins instead")
     return pdftools.crop(path, out)

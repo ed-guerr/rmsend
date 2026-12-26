@@ -24,6 +24,7 @@ rmsend https://example.com/post          # article → Move-sized PDF → cloud 
 rmsend https://example.com/post --epub   # reflowable EPUB instead
 rmsend paper.pdf                         # trim white margins, then upload
 rmsend paper.pdf --reflow                # two-column paper → one column
+rmsend book.pdf --sideways               # one-column PDF → wide strips, read sideways
 rmsend "My note.md"                      # Obsidian/Markdown note → PDF
 rmsend URL --usb                         # over the USB cable, no cloud
 rmsend URL --device pro                  # size for the 11.8" Paper Pro instead
@@ -41,12 +42,38 @@ Markdown (with its images) in the notes folder from the config.
 |---|---|
 | URL | fetch → extract the article (`webclip.py`) → save the `.md` note and images → pandoc → Typst → PDF at 91.8 × 163.2 mm (the Move's screen) |
 | `.md` | front matter → title block; Obsidian `[[links]]`, `![[embeds]]`, callouts and `%%comments%%` translated → PDF |
-| `.pdf` | crop margins (default), or `--reflow` two-column papers into Move-shaped single-column pages. Single-column PDFs given `--reflow` are cropped instead |
+| `.pdf` | crop margins (default); `--reflow` two-column papers into screen-shaped single-column pages (single-column PDFs given `--reflow` are cropped instead); or `--sideways` for wide strips (see below) |
 | `.epub` | uploaded as is |
 
 Generated files are kept in `~/Documents/rmsend/`. Sending the same thing
 again replaces the local copy, and gets a "Title (2)" name on the device
 (rmsend never replaces documents on the device).
+
+## Books and other one-column PDFs (`--sideways`)
+
+A letter or A4 page shown whole on the Move shrinks to about 45%, so 11 pt text
+looks like 5 pt. Held sideways, the Move is 163 mm wide, about the width of a
+printed text column. `--sideways` cuts each page into strips at the gaps between
+lines and stacks them onto wide pages, so text shows at about its printed size.
+`--turned` stores the same strips as upright pages turned a quarter, for when
+the device doesn't turn wide pages itself.
+
+Nothing is re-typeset: each strip is a copy of part of the original page, with
+sharp, highlightable text. What matters is where it cuts:
+
+- only through blank pixel rows (shaded boxes and a box's side borders are fine);
+- code listings and callout boxes are cut between their lines;
+- a table that fits on a screen stays whole; a longer one splits only between
+  rows (found from wider row gaps, or from where the first column starts a new
+  cell), and its header stays with its first row;
+- a caption stays with its figure or table, and a heading with the text after it;
+- a figure taller than the screen is shrunk to fit (pinch to zoom).
+
+Then the output is checked against the original, page by page: every word must
+land in exactly one strip, and the strips must carry the same ink as the page
+(a missing image or clipped drawing shows up here). A page that fails goes out
+cropped instead, with a note. `--reflow` uses the same rules and checks;
+`--no-check` skips the checks. Checking takes about a minute for a 600-page book.
 
 ## Pulling annotations back (`rmsend pull`)
 
