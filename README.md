@@ -13,8 +13,9 @@ On this Mac, steps 1–2 are already done.
    `/Inbox` on the Move after the next sync.
 5. Optional: change the defaults in `~/.config/rmsend/config.toml` (see [Settings](#settings)).
 
-rmsend is installed in editable mode, so changes to the code here take effect
-right away, with no reinstall needed.
+rmsend is installed in editable mode, so code changes take effect right away.
+New dependencies don't: if `rmsend` fails with `ModuleNotFoundError` after an
+update, run `uv tool install --editable ~/Developer/rmsend --reinstall`.
 
 ## Usage
 
