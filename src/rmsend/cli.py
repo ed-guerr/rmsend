@@ -44,8 +44,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-d", "--device", choices=sorted(devices.DEVICES),
                    help="screen to size PDFs for: move (7.3\", default) or pro (11.8\")")
     p.add_argument("--ink", choices=ink.MODES,
-                   help="text contrast: normal, dark (default: grey/coloured text darker) "
-                        "or bold (dark + thicker letters)")
+                   help="contrast: normal, dark (grey/coloured text darker), bold (default: "
+                        "dark + thicker letters) or vivid (bold + stronger colours, "
+                        "bolder figures)")
     p.add_argument("-f", "--folder", help="device folder for cloud uploads (default: /Inbox)")
     p.add_argument("--notes-margin", action=argparse.BooleanOptionalAction, default=None,
                    help="wide right margin for handwritten notes")
@@ -143,9 +144,10 @@ def _render_doc(doc: render.Doc, args, cfg, fallback: str) -> Path:
         return render.to_epub(doc, out)
     margin = cfg.notes_margin if args.notes_margin is None else args.notes_margin
     pdf = render.to_pdf(doc, out, notes_margin=margin, device=_device(args, cfg))
-    if _ink(args, cfg) == "bold":  # the template is already dark; this thickens letters
+    mode = _ink(args, cfg)
+    if mode in ("bold", "vivid"):  # the template is already dark; this thickens letters
         tmp = pdf.with_suffix(".ink.pdf")
-        ink.enhance(pdf, tmp, "bold")
+        ink.enhance(pdf, tmp, mode)
         tmp.replace(pdf)
     return pdf
 
@@ -172,10 +174,11 @@ def pdf_file(path: Path, args, cfg, tmp: Path) -> Path:
         # Thicker letters ("bold") are added to the finished file: they're
         # slow to draw, and the checks draw every page several times.
         darker = tmp / f"ink-{path.name}"
-        ink.enhance(path, darker, "dark")
+        ink.rewrite_pdf(path, darker, darken=True, outline=False,
+                        colours=mode == "vivid")
         path = darker
     result = _lay_out(path, out, args, cfg)
-    if mode == "bold":
+    if mode in ("bold", "vivid"):
         bold = tmp / f"bold-{out.name}"
         ink.rewrite_pdf(result, bold, darken=False, outline=True)
         shutil.copyfile(bold, out)

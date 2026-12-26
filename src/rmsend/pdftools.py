@@ -52,8 +52,10 @@ def _is_background(rect: pymupdf.Rect, page: pymupdf.Rect) -> bool:
     return rect.width * rect.height > 0.85 * page.width * page.height
 
 
-def atoms(page: pymupdf.Page) -> list[Atom]:
-    """The things on a page that must not be cut: text lines, images, drawings."""
+def atoms(page: pymupdf.Page, frames: list[pymupdf.Rect] | None = None) -> list[Atom]:
+    """The things on a page that must not be cut: text lines, images, drawings.
+    Boxes drawn around running text (frames) are not atoms, as they are cut
+    between their lines; they are added to `frames` if given."""
     prect = page.rect
     found: list[Atom] = []
     margin_lines: list[pymupdf.Rect] = []
@@ -88,6 +90,8 @@ def atoms(page: pymupdf.Page) -> list[Atom]:
         if r.is_empty or r.width <= 2 or r.height <= 2 or _is_background(r, prect):
             continue
         if _is_container(r, lines):
+            if frames is not None:
+                frames.append(r)
             continue  # a code box or callout: cut between its lines like body text
         found.append(Atom(r, False))
     # A short line near the top or bottom edge is a running head, footer or
@@ -277,6 +281,7 @@ class PageInfo:
     captions: list[pymupdf.Rect]
     tables: list[pymupdf.Rect]
     headings: list[pymupdf.Rect] = field(default_factory=list)
+    frames: list[pymupdf.Rect] = field(default_factory=list)  # code boxes, callouts
 
 
 def page_infos(src: pymupdf.Document) -> list[PageInfo]:
@@ -293,10 +298,14 @@ def page_infos(src: pymupdf.Document) -> list[PageInfo]:
 
 def page_info(page: pymupdf.Page, *, tables: bool = True,
               continued: bool = False) -> PageInfo:
-    items = atoms(page)
+    frames: list[pymupdf.Rect] = []
+    items = atoms(page, frames)
     box = pymupdf.Rect()
     for a in items:
         box |= a.rect
+    if not box.is_empty:
+        for f in frames:  # a box's border sticks out past the text in it
+            box |= f
     captions = []
     has_table_caption = False
     blocks = [b for b in page.get_text("dict")["blocks"] if b["type"] == 0 and b["lines"]]
@@ -327,7 +336,7 @@ def page_info(page: pymupdf.Page, *, tables: bool = True,
         items = [a for a in items if a.text or not any(
             (a.rect & t).height > 0.5 * t.height and (a.rect & t).width > 0.8 * a.rect.width
             for t in found)]
-    return PageInfo(page.number, items, box, captions, found, headings)
+    return PageInfo(page.number, items, box, captions, found, headings, frames)
 
 
 def _headings(blocks: list[dict], box: pymupdf.Rect) -> list[pymupdf.Rect]:
@@ -475,8 +484,11 @@ def region(info: PageInfo, x0: float, x1: float, items: list[Atom], *,
             if y is None:
                 continue
         cuts.append(y)
+    # Frames count for a piece's width (so a callout's border isn't cut off),
+    # not for where it may be cut.
+    frames = [f for f in info.frames if x0 - 1 <= (f.x0 + f.x1) / 2 <= x1 + 1]
     return Region(info.pno, pymupdf.Rect(x0, spans[0][0] - 1, x1, spans[-1][1] + 1), cuts,
-                  [a.rect for a in items])
+                  [a.rect for a in items] + frames)
 
 
 # ----------------------------------------------------------------------- reflow

@@ -10,6 +10,9 @@ searchable, highlightable):
          alone, and so is light text on dark bars.
 - bold:  dark, plus a hairline outline around each letter in its own colour
          (2.5% of the font size), which thickens thin fonts.
+- vivid: bold, plus stronger colours in drawn shapes (title bars, borders,
+         chart lines; pale grey lines darker) and in pictures, where dark lines
+         and letters of diagrams are thickened too (see figures.py).
 
 Each text-drawing instruction gets its colour (and outline) set just before it
 and the previous state put back just after, so nothing else on the page changes.
@@ -25,7 +28,9 @@ from pathlib import Path
 import pikepdf
 from pikepdf import Name, Operator
 
-MODES = ("normal", "dark", "bold")
+from . import figures
+
+MODES = ("normal", "dark", "bold", "vivid")
 OUTLINE = 0.025          # outline width as a share of the font size (bold)
 SHOW = {"Tj", "TJ", "'", '"'}
 DEVICE = {"/DeviceGray": 1, "/DeviceRGB": 3, "/DeviceCMYK": 4,
@@ -58,6 +63,51 @@ def darker(rgb: tuple[float, float, float]) -> tuple[float, float, float] | None
     s2, v2 = min(1.0, s * 1.3 + 0.1), min(v, 0.62) * 0.85
     out = colorsys.hsv_to_rgb(h, s2, v2)
     return None if all(abs(a - b) < 0.01 for a, b in zip(out, (r, g, b))) else out
+
+
+def vivid(rgb: tuple[float, float, float], stroke: bool) -> tuple[float, float, float] | None:
+    """The colour to draw a shape in instead, or None to leave it. Colours get
+    more saturated (pale tints keep their lightness, so text on them stays
+    readable); grey lines get darker; grey and white fills stay."""
+    r, g, b = (min(1.0, max(0.0, v)) for v in rgb)
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    if s < 0.12:
+        if stroke and 0.25 < lum < 0.9:
+            out = (v * 0.55,) * 3
+        else:
+            return None
+    elif lum > 0.85:
+        out = colorsys.hsv_to_rgb(h, min(1.0, s * 1.5), v)
+    else:
+        out = colorsys.hsv_to_rgb(h, min(1.0, s * 1.35 + 0.05), v * 0.92)
+    return None if all(abs(a - b) < 0.01 for a, b in zip(out, (r, g, b))) else out
+
+
+def from_rgb(rgb: tuple[float, float, float], n: int) -> list[float]:
+    """rgb back in a colour space with n components."""
+    r, g, b = rgb
+    if n == 1:
+        return [round(0.2126 * r + 0.7152 * g + 0.0722 * b, 4)]
+    if n == 3:
+        return [round(x, 4) for x in rgb]
+    k = 1 - max(rgb)
+    if k >= 1:
+        return [0, 0, 0, 1]
+    return [round((1 - x - k) / (1 - k), 4) for x in rgb] + [round(k, 4)]
+
+
+def _vivid_instr(operands, op: str, n: int | None, stroke: bool) -> Instr | None:
+    """The colour-setting instruction with a vivid colour, in the same colour
+    space, or None to keep it."""
+    if any(isinstance(x, Name) for x in operands):
+        return None  # a pattern
+    nums = [_num(x) for x in operands]
+    if n is None or len(nums) != n:
+        return None
+    rgb = to_rgb(nums)
+    new = vivid(rgb, stroke) if rgb else None
+    return (from_rgb(new, n), Operator(op)) if new else None
 
 
 # ---------------------------------------------------------------- the state
@@ -109,9 +159,10 @@ def _rgb_op(rgb, stroke=False) -> Instr:
 # ----------------------------------------------------------------- rewriting
 
 
-def rewrite(instructions, resources, *, darken: bool, outline: bool) -> tuple[list, int]:
-    """New instructions for one content stream, and how many text-drawing
-    instructions were changed."""
+def rewrite(instructions, resources, *, darken: bool, outline: bool,
+            colours: bool = False) -> tuple[list, int]:
+    """New instructions for one content stream, and how many instructions were
+    changed. colours: make shapes' colours vivid (see vivid())."""
     out: list = []
     st = State()
     stack: list[State] = []
@@ -122,6 +173,15 @@ def rewrite(instructions, resources, *, darken: bool, outline: bool) -> tuple[li
             continue
         operands, op = item.operands, str(item.operator)
         instr = (list(operands), item.operator)
+        if colours and op in ("g", "rg", "k", "G", "RG", "K", "sc", "scn", "SC", "SCN"):
+            stroke = op.isupper()
+            n = (len(operands) if op.lower() in ("g", "rg", "k")
+                 else st.stroke_n if stroke else st.fill_n)
+            new = _vivid_instr(operands, op, n, stroke)
+            if new is not None:
+                instr = new
+                item = pikepdf.ContentStreamInstruction(*new)
+                changed += 1
 
         if op == "q":
             stack.append(replace(st, fill=list(st.fill), stroke=list(st.stroke)))
@@ -131,7 +191,7 @@ def rewrite(instructions, resources, *, darken: bool, outline: bool) -> tuple[li
             st.fill_space = {"g": "/DeviceGray", "rg": "/DeviceRGB", "k": "/DeviceCMYK"}[op]
             st.fill_n = len(operands)
             st.fill_rgb = to_rgb([_num(x) for x in operands])
-            st.fill = [instr]
+            st.fill = [instr]  # (possibly vivid) instruction, to restore after text
         elif op in ("G", "RG", "K"):
             st.stroke_space = {"G": "/DeviceGray", "RG": "/DeviceRGB", "K": "/DeviceCMYK"}[op]
             st.stroke_n = len(operands)
@@ -204,24 +264,26 @@ def _forms(resources):
 
 def enhance(src: Path, out: Path, mode: str = "dark") -> int:
     """Write a copy of src with text made to stand out (see MODES); returns how
-    many text-drawing instructions changed."""
+    many instructions and pictures changed."""
     if mode not in MODES:
         raise ValueError(f"ink must be one of {', '.join(MODES)}")
-    return rewrite_pdf(src, out, darken=mode != "normal", outline=mode == "bold")
+    return rewrite_pdf(src, out, darken=mode != "normal",
+                       outline=mode in ("bold", "vivid"), colours=mode == "vivid")
 
 
-def rewrite_pdf(src: Path, out: Path, *, darken: bool, outline: bool) -> int:
-    """darken: recolour grey and coloured text; outline: thicken letters. The
-    outline can be added in a second pass (after layout) without darkening
-    twice."""
+def rewrite_pdf(src: Path, out: Path, *, darken: bool, outline: bool,
+                colours: bool = False) -> int:
+    """darken: recolour grey and coloured text; outline: thicken letters;
+    colours: vivid shapes and pictures. The outline can be added in a second
+    pass (after layout) without darkening twice."""
     changed = 0
+    opts = dict(darken=darken, outline=outline, colours=colours)
     with pikepdf.open(src) as pdf:
-        if darken or outline:
+        if darken or outline or colours:
             done: set = set()
             for page in pdf.pages:
                 res = page.obj.get("/Resources", pikepdf.Dictionary())
-                new, n = rewrite(pikepdf.parse_content_stream(page), res,
-                                 darken=darken, outline=outline)
+                new, n = rewrite(pikepdf.parse_content_stream(page), res, **opts)
                 if n:
                     page.obj.Contents = pdf.make_stream(pikepdf.unparse_content_stream(new))
                     changed += n
@@ -233,11 +295,12 @@ def rewrite_pdf(src: Path, out: Path, *, darken: bool, outline: bool) -> int:
                         continue
                     done.add(key)
                     fres = form.get("/Resources", res)
-                    new, n = rewrite(pikepdf.parse_content_stream(form), fres,
-                                     darken=darken, outline=outline)
+                    new, n = rewrite(pikepdf.parse_content_stream(form), fres, **opts)
                     if n:
                         form.write(pikepdf.unparse_content_stream(new))
                         changed += n
                     todo += list(_forms(fres))
+        if colours:
+            changed += figures.boost_images(pdf, src)
         pdf.save(out)
     return changed

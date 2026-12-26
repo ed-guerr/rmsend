@@ -25,10 +25,11 @@ device = "move"
 # Default format for web articles and Markdown: "pdf" or "epub".
 format = "pdf"
 
-# Text contrast for the colour e-ink screen: "normal" (as the PDF has it),
-# "dark" (grey text → black, coloured text deeper) or "bold" (dark, plus
-# slightly thicker letters for thin fonts). Articles are already set dark.
-ink = "dark"
+# Contrast for the colour e-ink screen: "normal" (as the PDF has it),
+# "dark" (grey text → black, coloured text deeper), "bold" (dark, plus
+# slightly thicker letters for thin fonts) or "vivid" (bold, plus stronger
+# colours in shapes and pictures, and bolder lines and text in diagrams).
+ink = "bold"
 
 # Wider right margin on generated PDFs, for handwritten notes.
 notes_margin = false
@@ -59,7 +60,7 @@ class Config:
     folder: str = "/Inbox"
     format: str = "pdf"
     device: str = "move"
-    ink: str = "dark"
+    ink: str = "bold"
     notes_margin: bool = False
     markdown_dir: str = "~/Documents/rmsend/articles"
     output_dir: str = "~/Documents/rmsend"
@@ -97,8 +98,8 @@ def load(path: Path | None = None) -> Config:
         raise ValueError(f"{path}: upload must be cloud, usb or none, not {cfg.upload!r}")
     if cfg.device not in ("move", "pro"):
         raise ValueError(f"{path}: device must be move or pro, not {cfg.device!r}")
-    if cfg.ink not in ("normal", "dark", "bold"):
-        raise ValueError(f"{path}: ink must be normal, dark or bold, not {cfg.ink!r}")
+    if cfg.ink not in ("normal", "dark", "bold", "vivid"):
+        raise ValueError(f"{path}: ink must be normal, dark, bold or vivid, not {cfg.ink!r}")
     if cfg.format not in ("pdf", "epub"):
         raise ValueError(f"{path}: format must be pdf or epub, not {cfg.format!r}")
     return cfg

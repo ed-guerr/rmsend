@@ -25,7 +25,7 @@ rmsend https://example.com/post --epub   # reflowable EPUB instead
 rmsend paper.pdf                         # trim white margins, then upload
 rmsend paper.pdf --reflow                # two-column paper → one column
 rmsend book.pdf --sideways               # one-column PDF → wide strips, read sideways
-rmsend book.pdf --ink bold               # darker, slightly thicker text
+rmsend book.pdf --ink vivid              # bold text + stronger colours, bolder figures
 rmsend "My note.md"                      # Obsidian/Markdown note → PDF
 rmsend URL --usb                         # over the USB cable, no cloud
 rmsend URL --device pro                  # size for the 11.8" Paper Pro instead
@@ -63,7 +63,8 @@ Nothing is re-typeset: each strip is a copy of part of the original page, with
 sharp, highlightable text. What matters is where it cuts:
 
 - only through blank pixel rows (shaded boxes and a box's side borders are fine);
-- code listings and callout boxes are cut between their lines;
+- code listings and callout boxes are cut between their lines, each piece as
+  wide as the box so its border stays whole;
 - a table that fits on a screen stays whole; a longer one splits only between
   rows (found from wider row gaps, or from where the first column starts a new
   cell), and its header stays with its first row;
@@ -86,15 +87,35 @@ searchable, highlightable):
 | `ink` | What it does |
 |---|---|
 | `normal` | leaves the PDF's colours as they are |
-| `dark` (default) | grey and near-black text → black; coloured text darker and more saturated. Only text: photos, shading, title bars and light text on dark bars are left alone |
-| `bold` | `dark`, plus a hairline outline around each letter in its own colour (2.5% of the font size), which thickens thin fonts |
+| `dark` | grey and near-black text → black; coloured text darker and more saturated. Only text: photos, shading, title bars and light text on dark bars are left alone |
+| `bold` (default) | `dark`, plus a hairline outline around each letter in its own colour (2.5% of the font size), which thickens thin fonts |
+| `vivid` | `bold`, plus stronger colours and bolder figures (below) |
 
-Set it in the config (`ink = "bold"`) or per send (`--ink bold`). Darkening
-happens before the layout, so the checks compare against the darkened page;
-the outline is added to the finished file. Web articles use a template whose
-greys are already dark; `bold` thickens them too. This uses
+`vivid` also changes what's drawn and pictured:
+
+- **Drawn shapes** (title bars, box borders, chart lines): colours more
+  saturated; pale tints keep their lightness, so text on them stays readable;
+  grey lines darker; grey and white fills left alone.
+- **Pictures**: in books, figures are usually pictures, so the text and lines
+  in them are pixels the letter outline can't reach. Each picture gets more
+  saturated colours and a little more contrast. In diagrams, charts and
+  screenshots (mostly flat areas, mostly white or few colours) dark lines and
+  letters are thickened too: each pixel takes the darkest colour near it,
+  within 0.2 pt on the page or 20% of the picture's typical stroke width,
+  whichever is less, so small screenshot text doesn't clog. Photos only get
+  the colour change. CMYK pictures are decoded through MuPDF's colour
+  management (as the page is drawn) and come back as RGB. Spot-colour,
+  black-and-white (fax), masked, colour-keyed, 16-bit, JPEG 2000 and CMYK JPEG
+  pictures are left alone. Light text on dark bars inside a diagram gets a
+  little thinner.
+
+Set it in the config (`ink = "vivid"`) or per send (`--ink vivid`). Darkening,
+colours and pictures happen before the layout, so the checks compare against
+the changed page; the letter outline is added to the finished file. Web
+articles use a template whose greys are already dark; `bold` and `vivid`
+thicken their letters (and `vivid` their pictures) too. This uses
 [pikepdf](https://pikepdf.readthedocs.io) to read and rewrite page drawing
-instructions safely.
+instructions and pictures safely.
 
 ## Pulling annotations back (`rmsend pull`)
 

@@ -127,6 +127,17 @@ def test_sideways_cuts_code_boxes_between_lines(sideways_out):
     assert len(code_pages) > 1
 
 
+def test_pieces_keep_box_borders(book_pdf):
+    """A code box or callout is cut between its lines, but each piece is as
+    wide as the box, so its border isn't cut off."""
+    src, out, regions, placed = _layout(book_pdf)
+    frames = [(i.pno, f) for i in map(pdftools.page_info, src) for f in i.frames]
+    assert frames
+    for pno, f in frames:
+        pieces = [p.clip for p in placed if p.pno == pno and p.clip.intersects(f)]
+        assert pieces and all(c.x0 <= f.x0 + 0.5 and c.x1 >= f.x1 - 0.5 for c in pieces)
+
+
 def test_sideways_turned_pages(book_pdf, tmp_path):
     out = pdftools.sideways(book_pdf, tmp_path / "turned.pdf", rotate=90, report=print)
     doc = pymupdf.open(out)
