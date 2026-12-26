@@ -228,17 +228,17 @@ class Puller:
         note = (find_note([md_dir, self.cfg.notebooks_path], doc.id, pdf_sources(doc))
                 or md_dir / f"{_safe(doc.name)}.md")
         pdf = doc.pdf_document()
-        located: list[tuple[str, float]] = []  # (highlight, position in document) for marks
+        located: list[tuple[str, float, str]] = []  # (highlight, position, colour) for marks
         parts = [f"## reMarkable annotations", f"*Pulled {date.today().isoformat()} from "
                  f"`{entry_path or doc.name}`*"]
         for page in pages:
             parts.append(f"### Page {page.index + 1}")
-            passages = [h.text for h in page.glyph_highlights]
+            passages = [(h.text, h.hex) for h in page.glyph_highlights]
             if pdf is not None:
                 passages += rmdoc.marker_text(page, pdf)
-            parts += [f"> {p}" for p in passages]
+            parts += [f"> {text}" for text, _ in passages]
             where = page.index / max(1, len(doc.pages) - 1)
-            located += [(p, where) for p in passages]
+            located += [(text, where, hex_colour) for text, hex_colour in passages]
             if page.pen_lines:
                 img = rmdoc.render_page(doc, page, pdf=pdf, ink=(220, 0, 0))
                 notes = self.read(img, MARGIN_PROMPT, f"margin:{PROMPT_VERSION}:{page.digest}")
@@ -262,7 +262,7 @@ class Puller:
         note = find_note([md_dir, self.cfg.notebooks_path], doc.id, pdf_sources(doc))
         if note:
             text = note.read_text(encoding="utf-8")
-            if marks.OPEN in text:
+            if marks.OLD_MARK.search(text):
                 note.write_text(marks.unmark(text), encoding="utf-8")
 
     def notebook(self, doc: rmdoc.RmDoc, pages: list[rmdoc.Page], entry_path: str) -> Path:

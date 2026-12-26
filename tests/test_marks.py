@@ -69,3 +69,14 @@ def test_repull_replaces_marks_and_keeps_own_highlights():
 def test_short_or_missing_highlights_are_skipped():
     out, n = marks.mark(NOTE, [("cats", 0.5), ("words that are not in the note at all", 0.5)])
     assert n == 0 and out == NOTE
+
+
+def test_colours_follow_the_device_and_unmark_cleanly():
+    out, n = marks.mark(NOTE, [("first item about cats", 0.5, "#a8e6a1"),
+                               ("second item about dogs", 0.5, "#ffe066")])
+    assert n == 2
+    assert '<mark class="rmsend" style="background: #a8e6a1">first item about cats</mark>' in out
+    assert f"{O}second item about dogs{C}" in out  # yellow: Obsidian's own highlight
+    assert marks.unmark(out) == NOTE
+    again, _ = marks.mark(out, [])  # all erased on the device
+    assert again == NOTE

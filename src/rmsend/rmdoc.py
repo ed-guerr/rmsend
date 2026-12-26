@@ -44,6 +44,26 @@ INK_RGB = {
 }
 
 
+# Highlight colours by the code stored in the ink file. Codes 0-13 are named in
+# rmscene; the Paper Pro / Move add newer ones (e.g. 14) that only show up as
+# numbers. CALIBRATE: fill in what each code looks like on the device.
+DEFAULT_HIGHLIGHT = "#ffe066"  # yellow
+HIGHLIGHT_HEX = {
+    "YELLOW": "#ffe066", "YELLOW_2": "#ffe066", "HIGHLIGHT": "#ffe066",
+    "GREEN": "#a8e6a1", "GREEN_2": "#a8e6a1",
+    "PINK": "#ffadd2", "MAGENTA": "#ffadd2",
+    "BLUE": "#9cc7ff", "CYAN": "#9cc7ff",
+    "RED": "#ff9e9e", "GRAY": "#d0d0d0", "GRAY_OVERLAP": "#d0d0d0",
+}
+
+
+def highlight_hex(colour: si.PenColor, rgba: tuple[int, int, int, int] | None) -> str:
+    """The colour a highlight had on the device, as #rrggbb."""
+    if rgba and rgba[:3] != (0, 0, 0):  # a real stored colour (black means "not set")
+        return "#{:02x}{:02x}{:02x}".format(*rgba[:3])
+    return HIGHLIGHT_HEX.get(colour.name, DEFAULT_HIGHLIGHT)
+
+
 def _is_highlighter(line: si.Line) -> bool:
     return "HIGHLIGHTER" in line.tool.name or "SHADER" in line.tool.name
 
@@ -54,6 +74,7 @@ class Highlight:
     colour: str
     start: int
     end: int  # character offsets in the page's text, used to join line pieces
+    hex: str = DEFAULT_HIGHLIGHT
 
 
 @dataclass
@@ -113,7 +134,8 @@ class Page:
                 prev.text = f"{prev.text} {g.text.strip()}"
                 prev.end = end
             else:
-                passages.append(Highlight(g.text.strip(), g.color.name, start, end))
+                passages.append(Highlight(g.text.strip(), g.color.name, start, end,
+                                          highlight_hex(g.color, g.color_rgba)))
         return passages
 
     @property
@@ -184,6 +206,10 @@ def load(path: Path) -> RmDoc:
 # ------------------------------------------------------------------- drawing
 
 
+def _rgb_of(hex_colour: str) -> tuple[int, int, int]:
+    return tuple(int(hex_colour[i:i + 2], 16) for i in (1, 3, 5))
+
+
 def _rgb(line: si.Line) -> tuple[int, int, int]:
     return INK_RGB.get(line.color.name, (40, 40, 40))
 
@@ -193,7 +219,8 @@ def _draw(draw: ImageDraw.ImageDraw, lines, dx: float, dy: float, k: float,
     for line in lines:
         pts = [((p.x + dx) * k, (p.y + dy) * k) for p in line.points]
         if _is_highlighter(line):
-            draw.line(pts, fill=(255, 220, 0, 110), width=max(8, int(30 * k)), joint="curve")
+            rgb = _rgb_of(highlight_hex(line.color, line.color_rgba))
+            draw.line(pts, fill=(*rgb, 110), width=max(8, int(30 * k)), joint="curve")
         else:
             width = max(2, int(3.2 * k * max(1.0, line.thickness_scale or 1.0)))
             draw.line(pts, fill=(*(ink or _rgb(line)), 255), width=width, joint="curve")
@@ -217,9 +244,10 @@ def render_page(doc: RmDoc, page: Page, *, pdf: pymupdf.Document | None = None,
         draw = ImageDraw.Draw(img, "RGBA")
         cx = src.rect.width * SCALE / 2
         for h in (i for i in page._items() if isinstance(i, si.GlyphRange)):
+            rgb = _rgb_of(highlight_hex(h.color, h.color_rgba))
             for r in h.rectangles:
                 draw.rectangle([(r.x + cx) * zoom, r.y * zoom, (r.x + cx + r.w) * zoom,
-                                (r.y + r.h) * zoom], fill=(255, 220, 0, 90))
+                                (r.y + r.h) * zoom], fill=(*rgb, 110))
         _draw(draw, page.lines, cx, 0, zoom, ink)
         return img
 
@@ -236,8 +264,8 @@ def render_page(doc: RmDoc, page: Page, *, pdf: pymupdf.Document | None = None,
     return img
 
 
-def marker_text(page: Page, pdf: pymupdf.Document) -> list[str]:
-    """Words under freehand highlighter strokes on a PDF page."""
+def marker_text(page: Page, pdf: pymupdf.Document) -> list[tuple[str, str]]:
+    """Words under freehand highlighter strokes on a PDF page, with their colour."""
     if page.pdf_page is None or page.pdf_page >= len(pdf):
         return []
     src = pdf[page.pdf_page]
@@ -254,5 +282,5 @@ def marker_text(page: Page, pdf: pymupdf.Document) -> list[str]:
                and (pymupdf.Rect(w[:4]) & band).get_area() > 0.3 * pymupdf.Rect(w[:4]).get_area()]
         if hit:
             hit.sort(key=lambda w: (w[5], w[6], w[7]))
-            passages.append(" ".join(w[4] for w in hit))
+            passages.append((" ".join(w[4] for w in hit), highlight_hex(line.color, line.color_rgba)))
     return passages

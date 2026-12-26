@@ -18,9 +18,17 @@ from __future__ import annotations
 
 import re
 
-OPEN = '<mark class="rmsend">'
+OPEN = '<mark class="rmsend">'  # default (yellow) highlight
 CLOSE = "</mark>"
-OLD_MARK = re.compile(re.escape(OPEN) + r"(.*?)" + re.escape(CLOSE), re.S)
+OLD_MARK = re.compile(r'<mark class="rmsend"[^>]*>(.*?)</mark>', re.S)
+DEFAULT_HEX = "#ffe066"
+
+
+def open_tag(hex_colour: str | None) -> str:
+    """Yellow uses Obsidian's own highlight colour; other colours are set inline."""
+    if not hex_colour or hex_colour.lower() == DEFAULT_HEX:
+        return OPEN
+    return f'<mark class="rmsend" style="background: {hex_colour.lower()}">'
 
 # Whole regions where no marker may go and whose characters don't count as text.
 PROTECTED = [
@@ -69,11 +77,11 @@ def _norm(text: str) -> str:
     return "".join(c.lower() for c in text if c.isalnum())
 
 
-def mark(text: str, passages: list[tuple[str, float]], *, min_chars: int = 8) -> tuple[str, int]:
+def mark(text: str, passages: list[tuple], *, min_chars: int = 8) -> tuple[str, int]:
     """Wrap each passage's text in <mark class="rmsend">.
 
     `passages` are (highlighted text, where it sits in the document from 0 to
-    1); the position picks between repeated matches. Returns the new text and
+    1[, colour as #rrggbb]); the position picks between repeated matches. Returns the new text and
     how many passages were marked.
     """
     text = unmark(text)
@@ -82,8 +90,8 @@ def mark(text: str, passages: list[tuple[str, float]], *, min_chars: int = 8) ->
     if not flat:
         return text, 0
 
-    spans: list[tuple[int, int]] = []
-    for passage, position in passages:
+    spans: list[tuple[int, int, str | None]] = []
+    for passage, position, *colour in passages:
         needle = _norm(passage)
         if len(needle) < min_chars:
             continue  # too short to place reliably
@@ -93,13 +101,14 @@ def mark(text: str, passages: list[tuple[str, float]], *, min_chars: int = 8) ->
         expected = position * len(flat)
         start = min(hits, key=lambda h: abs(h - expected))
         a, b = where[start], where[start + len(needle) - 1] + 1
-        if any(a < y and x < b for x, y in spans):
+        if any(a < y and x < b for x, y, _ in spans):
             continue  # overlaps one already marked
-        spans.append((a, b))
+        spans.append((a, b, colour[0] if colour else None))
 
     # Insert from the end so earlier offsets stay valid.
     out = text
-    for a, b in sorted(spans, reverse=True):
+    for a, b, hex_colour in sorted(spans, reverse=True):
+        tag = open_tag(hex_colour)
         pieces, i = [], a
         while i < b:
             if blocked[i]:
@@ -115,5 +124,5 @@ def mark(text: str, passages: list[tuple[str, float]], *, min_chars: int = 8) ->
                 pieces.append((i + lead, j - trail))
             i = j
         for x, y in reversed(pieces):
-            out = f"{out[:x]}{OPEN}{out[x:y]}{CLOSE}{out[y:]}"
+            out = f"{out[:x]}{tag}{out[x:y]}{CLOSE}{out[y:]}"
     return out, len(spans)

@@ -26,6 +26,7 @@ rmsend paper.pdf                         # trim white margins, then upload
 rmsend paper.pdf --reflow                # two-column paper → one column
 rmsend "My note.md"                      # Obsidian/Markdown note → PDF
 rmsend URL --usb                         # over the USB cable, no cloud
+rmsend URL --device pro                  # size for the 11.8" Paper Pro instead
 rmsend URL --no-upload                   # just make the file
 rmsend doctor                            # check the setup
 rmsend pull                              # highlights + handwriting → vault
@@ -74,6 +75,11 @@ rmsend pull --no-ocr         # skip handwriting recognition
   code, math, links' addresses, front matter or rmsend's section, and each pull
   redraws them, so erasing a highlight on the Move unmarks it. Your own
   `==highlights==` are never touched.
+- **Colours match the device.** Yellow highlights use Obsidian's own highlight
+  colour; other colours become `<mark class="rmsend" style="background: …">`.
+  The page images use the same colours. The Move stores some highlight colours
+  only as a number, so the table in `rmdoc.py` (`HIGHLIGHT_HEX`) maps each code
+  to a colour. Unknown codes show as yellow until they're added.
 - **Handwritten notebooks** become one note each in `notebooks_dir`
   (the notebooks folder), page by page: the transcription, page tags as
   `#tags`, and a picture of each page.
@@ -107,12 +113,24 @@ sent anywhere else. Set `ocr_url` / `ocr_model` in the config.
 Tested 2026-12-25 with Gemma 4 12B: "Hello / good morning" in 8 s, a margin
 "Crazy!" in 6 s, both correct.
 
+## Devices
+
+| `device` | Screen | Page | Text |
+|---|---|---|---|
+| `move` (default) | Paper Pro Move, 7.3", 1696 × 954 at 264 ppi | 91.8 × 163.2 mm | 10 pt |
+| `pro` | Paper Pro, 11.8", 2160 × 1620 at 229 ppi | 179.7 × 239.6 mm | 11 pt |
+
+One page fills the screen, so text shows at its printed size. `--reflow` also
+uses the device's shape. On the Paper Pro a reflowed column shows text about
+twice its printed size, so plain cropping is often easier to read there.
+
 ## Settings
 
 `~/.config/rmsend/config.toml` is written with comments on first run:
 
 ```toml
 upload = "cloud"          # cloud | usb | none
+device = "move"           # move (Paper Pro Move, 7.3") | pro (Paper Pro, 11.8")
 folder = "/Inbox"         # device folder for cloud uploads
 format = "pdf"            # pdf | epub, for articles and notes
 notes_margin = false      # wide right margin for handwriting

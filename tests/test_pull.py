@@ -157,3 +157,13 @@ def test_run_is_read_only_incremental_and_retries_unread(fake_cloud, tmp_path, c
     assert "Hello" in (tmp_path / "rough" / "rmsend test.md").read_text()
     pull.Puller(cfg, state_path=state, use_ocr=False).run()
     assert "nothing changed" in capsys.readouterr().out
+
+
+def test_highlight_colours():
+    from rmscene import scene_items as si
+    assert rmdoc.highlight_hex(si.PenColor.GREEN, None) == "#a8e6a1"
+    assert rmdoc.highlight_hex(si.PenColor.HIGHLIGHT, (12, 200, 99, 255)) == "#0cc863"  # stored colour wins
+    assert rmdoc.highlight_hex(si.PenColor(14), (0, 0, 0, 255)) == rmdoc.DEFAULT_HIGHLIGHT  # black = unset
+    doc = rmdoc.load(ARTICLE)
+    hl = next(p for p in doc.pages if p.has_marks).glyph_highlights[0]
+    assert hl.hex.startswith("#") and len(hl.hex) == 7
