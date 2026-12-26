@@ -169,6 +169,17 @@ def _auto_table_columns(typ: Path) -> None:
         typ.write_text(fixed, encoding="utf-8")
 
 
+def _tag_pdf(path: Path, doc: Doc) -> None:
+    """Record the source URL in the PDF so `rmsend pull` can find the note."""
+    import pymupdf
+
+    with pymupdf.open(path) as pdf:
+        meta = dict(pdf.metadata or {})
+        meta.update({"subject": doc.source, "creator": "rmsend"})
+        pdf.set_metadata(meta)
+        pdf.saveIncr()
+
+
 def to_pdf(doc: Doc, out: Path, *, notes_margin: bool = False) -> Path:
     pandoc, typst = require("pandoc"), require("typst")
     with tempfile.TemporaryDirectory(prefix="rmsend-") as t:
@@ -194,6 +205,7 @@ def to_pdf(doc: Doc, out: Path, *, notes_margin: bool = False) -> Path:
             _auto_table_columns(src_typ)
             try:
                 _run([typst, "compile", "--root", "/", str(src_typ), str(out)], "typst")
+                _tag_pdf(out, doc)
                 return out
             except RenderError as exc:
                 if attempt == "no-images" or "image" not in str(exc).lower():

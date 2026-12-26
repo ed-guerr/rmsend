@@ -1,0 +1,255 @@
+"""Read a reMarkable document (.rmdoc zip from `rmapi get`): pages, ink,
+highlights and tags, and draw pages to images.
+
+Coordinates: the Move stores ink in a 226.85 dpi space whose x origin is the
+horizontal centre of the page. For PDFs that means 1 pt = 226.85/72 units,
+x_ink = (x_pt - page_width_pt / 2) * SCALE and y_ink = y_pt * SCALE.
+(Checked against highlight rectangles on a real Move file, 2026-12-25.)
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import logging
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pymupdf
+from PIL import Image, ImageDraw
+from rmscene import read_tree
+from rmscene import scene_items as si
+
+SCALE = 226.85 / 72
+logging.getLogger("rmscene").setLevel(logging.ERROR)
+
+
+def _unknown_colour(cls, value):
+    """The Paper Pro / Move use colour codes newer than rmscene's enum."""
+    obj = int.__new__(cls, value)
+    obj._name_ = f"COLOR_{value}"
+    obj._value_ = value
+    return obj
+
+
+si.PenColor._missing_ = classmethod(_unknown_colour)
+
+INK_RGB = {
+    "BLACK": (0, 0, 0), "GRAY": (125, 125, 125), "WHITE": (255, 255, 255),
+    "BLUE": (30, 60, 200), "RED": (200, 30, 30), "GREEN": (30, 140, 60),
+    "YELLOW": (230, 190, 0), "PINK": (220, 80, 160), "CYAN": (0, 160, 200),
+    "MAGENTA": (200, 0, 160),
+}
+
+
+def _is_highlighter(line: si.Line) -> bool:
+    return "HIGHLIGHTER" in line.tool.name or "SHADER" in line.tool.name
+
+
+@dataclass
+class Highlight:
+    text: str
+    colour: str
+    start: int
+    end: int  # character offsets in the page's text, used to join line pieces
+
+
+@dataclass
+class Page:
+    id: str
+    index: int                 # position in the document, from 0
+    pdf_page: int | None       # page of the underlying PDF, None for notebooks/blank pages
+    rm: bytes | None           # the page's ink file, None if never written on
+    tags: list[str] = field(default_factory=list)
+    _tree: object = None
+
+    @property
+    def tree(self):
+        if self._tree is None and self.rm:
+            self._tree = read_tree(io.BytesIO(self.rm))
+        return self._tree
+
+    def _items(self):
+        if not self.tree:
+            return []
+        found = []
+
+        def walk(group):
+            for child in group.children.values():
+                if isinstance(child, si.Group):
+                    walk(child)
+                elif child is not None:
+                    found.append(child)
+        walk(self.tree.root)
+        return found
+
+    @property
+    def lines(self) -> list[si.Line]:
+        return [i for i in self._items() if isinstance(i, si.Line) and i.points]
+
+    @property
+    def pen_lines(self) -> list[si.Line]:
+        return [l for l in self.lines if not _is_highlighter(l)]
+
+    @property
+    def marker_lines(self) -> list[si.Line]:
+        return [l for l in self.lines if _is_highlighter(l)]
+
+    @property
+    def glyph_highlights(self) -> list[Highlight]:
+        """Highlights that snapped to text, joined into passages."""
+        ranges = sorted((i for i in self._items() if isinstance(i, si.GlyphRange) and i.text),
+                        key=lambda g: g.start or 0)
+        passages: list[Highlight] = []
+        for g in ranges:
+            start = g.start or 0
+            end = start + (g.length or len(g.text))
+            prev = passages[-1] if passages else None
+            # One highlight across several lines is stored as one piece per
+            # line, a few characters apart (the line break and spaces).
+            if prev and prev.colour == g.color.name and start - prev.end <= 4:
+                prev.text = f"{prev.text} {g.text.strip()}"
+                prev.end = end
+            else:
+                passages.append(Highlight(g.text.strip(), g.color.name, start, end))
+        return passages
+
+    @property
+    def digest(self) -> str:
+        return hashlib.sha1(self.rm or b"").hexdigest()[:12]
+
+    @property
+    def has_marks(self) -> bool:
+        return bool(self.lines or self.glyph_highlights)
+
+
+@dataclass
+class RmDoc:
+    id: str
+    name: str
+    file_type: str             # "pdf", "epub" or "notebook"
+    tags: list[str]
+    pages: list[Page]
+    pdf: bytes | None
+
+    def pdf_document(self) -> pymupdf.Document | None:
+        return pymupdf.open(stream=self.pdf, filetype="pdf") if self.pdf else None
+
+
+def load(path: Path) -> RmDoc:
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+        content_name = next(n for n in names if n.endswith(".content"))
+        doc_id = content_name[: -len(".content")]
+        content = json.loads(z.read(content_name))
+        meta_name = f"{doc_id}.metadata"
+        meta = json.loads(z.read(meta_name)) if meta_name in names else {}
+        pdf_name = f"{doc_id}.pdf"
+        pdf = z.read(pdf_name) if pdf_name in names else None
+
+        page_tags: dict[str, list[str]] = {}
+        for t in content.get("pageTags") or []:
+            page_tags.setdefault(t.get("pageId", ""), []).append(t.get("name", ""))
+
+        pages: list[Page] = []
+        if content.get("cPages", {}).get("pages"):
+            # formatVersion 2: ordered entries; "redir" points into the PDF.
+            entries = [p for p in content["cPages"]["pages"] if not p.get("deleted")]
+            for i, p in enumerate(entries):
+                redir = p.get("redir", {}).get("value")
+                pages.append(Page(p["id"], i, redir if isinstance(redir, int) and redir >= 0 else None,
+                                  None, page_tags.get(p["id"], [])))
+        else:
+            # formatVersion 1: a list of page ids plus a map into the PDF.
+            redirect = content.get("redirectionPageMap") or []
+            for i, pid in enumerate(content.get("pages") or []):
+                pdf_page = redirect[i] if i < len(redirect) else i
+                pages.append(Page(pid, i, pdf_page if pdf_page is not None and pdf_page >= 0 else None,
+                                  None, page_tags.get(pid, [])))
+        for page in pages:
+            rm_name = f"{doc_id}/{page.id}.rm"
+            if rm_name in names:
+                page.rm = z.read(rm_name)
+        if content.get("fileType") not in ("pdf", "epub"):
+            for page in pages:
+                page.pdf_page = None
+
+    tags = [t.get("name", t) if isinstance(t, dict) else t for t in content.get("tags") or []]
+    return RmDoc(doc_id, meta.get("visibleName", path.stem), content.get("fileType") or "notebook",
+                 tags, pages, pdf)
+
+
+# ------------------------------------------------------------------- drawing
+
+
+def _rgb(line: si.Line) -> tuple[int, int, int]:
+    return INK_RGB.get(line.color.name, (40, 40, 40))
+
+
+def _draw(draw: ImageDraw.ImageDraw, lines, dx: float, dy: float, k: float,
+          ink: tuple[int, int, int] | None = None) -> None:
+    for line in lines:
+        pts = [((p.x + dx) * k, (p.y + dy) * k) for p in line.points]
+        if _is_highlighter(line):
+            draw.line(pts, fill=(255, 220, 0, 110), width=max(8, int(30 * k)), joint="curve")
+        else:
+            width = max(2, int(3.2 * k * max(1.0, line.thickness_scale or 1.0)))
+            draw.line(pts, fill=(*(ink or _rgb(line)), 255), width=width, joint="curve")
+
+
+def render_page(doc: RmDoc, page: Page, *, pdf: pymupdf.Document | None = None,
+                ink: tuple[int, int, int] | None = None, zoom: float = 1.0) -> Image.Image:
+    """The page as the reader saw it: PDF page (if any), highlights, ink.
+
+    `ink` forces one colour for pen strokes, e.g. red so a vision model can
+    tell handwriting from printed text."""
+    pdf = pdf if pdf is not None else doc.pdf_document()
+    if pdf is not None and page.pdf_page is not None and page.pdf_page < len(pdf):
+        src = pdf[page.pdf_page]
+        k = SCALE * zoom
+        pix = src.get_pixmap(matrix=pymupdf.Matrix(k, k))
+        img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples).convert("RGBA")
+        draw = ImageDraw.Draw(img, "RGBA")
+        cx = src.rect.width * SCALE / 2
+        for h in (i for i in page._items() if isinstance(i, si.GlyphRange)):
+            for r in h.rectangles:
+                draw.rectangle([(r.x + cx) * zoom, r.y * zoom, (r.x + cx + r.w) * zoom,
+                                (r.y + r.h) * zoom], fill=(255, 220, 0, 90))
+        _draw(draw, page.lines, cx, 0, zoom, ink)
+        return img.convert("RGB")
+
+    lines = page.lines
+    if not lines:
+        return Image.new("RGB", (400, 200), "white")
+    xs = [p.x for l in lines for p in l.points]
+    ys = [p.y for l in lines for p in l.points]
+    pad = 40
+    x0, y0 = min(xs) - pad, min(ys) - pad
+    size = (int((max(xs) - x0 + pad) * zoom), int((max(ys) - y0 + pad) * zoom))
+    img = Image.new("RGBA", size, (255, 255, 255, 255))
+    _draw(ImageDraw.Draw(img, "RGBA"), lines, -x0, -y0, zoom, ink)
+    return img.convert("RGB")
+
+
+def marker_text(page: Page, pdf: pymupdf.Document) -> list[str]:
+    """Words under freehand highlighter strokes on a PDF page."""
+    if page.pdf_page is None or page.pdf_page >= len(pdf):
+        return []
+    src = pdf[page.pdf_page]
+    cx = src.rect.width * SCALE / 2
+    words = src.get_text("words")
+    passages = []
+    for line in page.marker_lines:
+        band = pymupdf.Rect()
+        for p in line.points:
+            band |= pymupdf.Point((p.x + cx) / SCALE, p.y / SCALE)
+        band = band + (-2, -4, 2, 4)
+        hit = [w for w in words if pymupdf.Rect(w[:4]).intersects(band)
+               and pymupdf.Rect(w[:4]).get_area() > 0
+               and (pymupdf.Rect(w[:4]) & band).get_area() > 0.3 * pymupdf.Rect(w[:4]).get_area()]
+        if hit:
+            hit.sort(key=lambda w: (w[5], w[6], w[7]))
+            passages.append(" ".join(w[4] for w in hit))
+    return passages

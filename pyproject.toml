@@ -12,6 +12,7 @@ dependencies = [
     "pymupdf>=1.24",
     "pillow>=11.2",
     "pyyaml",
+    "rmscene>=0.8.0",
 ]
 
 [project.scripts]

@@ -19,6 +19,7 @@ USAGE = """\
 rmsend URL|FILE [URL|FILE ...] [options]
 rmsend setup      pair with the reMarkable cloud (once)
 rmsend doctor     check that everything rmsend needs is installed
+rmsend pull       bring highlights and handwriting back into the vault
 """
 
 
@@ -182,6 +183,11 @@ def doctor() -> int:
         path = shutil.which(tool)
         print(f"{'ok ' if path else 'MISSING'}  {tool:7} {path or hint}")
         ok &= bool(path)
+    from .ocr import Ocr
+    cfg = config_mod.load()
+    vision = Ocr(cfg.ocr_url, cfg.ocr_model, cfg.ocr_api_key_env).available()
+    print(f"{'ok ' if vision else 'no '}  vision  {cfg.ocr_url}"
+          f"{'' if vision else ' not reachable (needed by rmsend pull for handwriting)'}")
     paired = upload.is_paired()
     print(f"{'ok ' if paired else 'no '}  cloud   {'paired' if paired else 'not paired: run rmsend setup'}"
           f" ({upload.token_path()})")
@@ -189,6 +195,26 @@ def doctor() -> int:
     print(f"{'ok ' if usb else 'no '}  usb     {'device reachable' if usb else 'device not connected'}")
     print(f"     config  {config_mod.CONFIG_PATH}")
     return 0 if ok else 1
+
+
+def pull_command(argv: list[str], cfg) -> int:
+    from .pull import Puller
+
+    p = argparse.ArgumentParser(
+        prog="rmsend pull",
+        description="Bring highlights, margin notes and handwritten notebooks back into the vault.")
+    p.add_argument("names", nargs="*", metavar="NAME",
+                   help="only documents whose path contains this (re-pulls them)")
+    p.add_argument("--all", action="store_true", help="re-pull everything, not just changes")
+    p.add_argument("--no-ocr", action="store_true", help="don't read handwriting")
+    p.add_argument("--dry-run", action="store_true", help="list what would be pulled")
+    args = p.parse_args(argv)
+    try:
+        return Puller(cfg, use_ocr=not args.no_ocr).run(
+            everything=args.all, only=args.names, dry_run=args.dry_run)
+    except upload.UploadError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -202,6 +228,8 @@ def main(argv: list[str] | None = None) -> int:
         return upload.pair()
     if argv[:1] == ["doctor"]:
         return doctor()
+    if argv[:1] == ["pull"]:
+        return pull_command(argv[1:], cfg)
 
     args = build_parser().parse_args(argv)
     how = args.upload or cfg.upload

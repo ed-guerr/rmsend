@@ -27,6 +27,7 @@ rmsend "My note.md"                      # Obsidian/Markdown note → PDF
 rmsend URL --usb                         # over the USB cable, no cloud
 rmsend URL --no-upload                   # just make the file
 rmsend doctor                            # check the setup
+rmsend pull                              # highlights + handwriting → vault
 ```
 
 Several inputs can go in one command. Each clipped article is also saved as
@@ -45,6 +46,56 @@ Generated files are kept in `~/Documents/rmsend/`. Sending the same thing
 again replaces the local copy, and gets a "Title (2)" name on the device
 (rmsend never replaces documents on the device).
 
+## Pulling annotations back (`rmsend pull`)
+
+```
+rmsend pull                  # everything that changed since the last pull
+rmsend pull "Things we"      # only documents whose path contains this
+rmsend pull --dry-run        # list what would be pulled
+rmsend pull --all            # re-pull everything
+rmsend pull --no-ocr         # skip handwriting recognition
+```
+
+- **Annotated articles, PDFs and EPUBs** update their note. That's the note
+  rmsend saved when the article was sent (matched by the source URL stored in
+  the PDF, or by `remarkable_id` after the first pull). Documents with no note
+  get a new one in `markdown_dir`. Each annotated page gets:
+  - its highlights as quotes (exact text, joined across lines; freehand
+    highlighter strokes are matched to the words under them);
+  - margin notes, read by your local vision model;
+  - a picture of the page with your ink on it, saved in `attachments/`.
+- **Handwritten notebooks** become one note each in `notebooks_dir`
+  (the notebooks folder), page by page: the transcription, page tags as
+  `#tags`, and a picture of each page.
+- rmsend writes only between `<!-- rmsend:start -->` and `<!-- rmsend:end -->`,
+  and replaces that block on each pull. Anything you add outside it is kept.
+- Read-only on the device: `pull` only uses rmapi's `find`, `ls` and `get`.
+- Handwriting results are cached by page, so unchanged pages aren't re-read.
+  If the vision model is offline, notes say *(handwriting not transcribed)*
+  and the document is retried on the next pull.
+- State lives in `~/.local/state/rmsend/pull.json`.
+
+### The local vision model
+
+Handwriting is read by any OpenAI-compatible server on this Mac. Nothing is
+sent anywhere else. Set `ocr_url` / `ocr_model` in the config.
+
+- **LM Studio** (default, `http://127.0.0.1:1234/v1`): load a vision model
+  (Qwen4-35B-A3B or Gemma 4 12B). If the server requires an API token, put it
+  in the environment variable named by `ocr_api_key_env` (default
+  `LM_API_TOKEN`), e.g. in `~/.zshrc`.
+- **llama-server**, with no token needed:
+  ```
+  M=~/.lmstudio/models/lmstudio-community/gemma-4-12B-it-QAT-GGUF
+  llama-server -m $M/gemma-4-12B-it-QAT-Q4_0.gguf --mmproj $M/mmproj-gemma-4-12B-it-QAT-BF16.gguf \
+    --host 127.0.0.1 --port 8080 -c 8192 -ngl 99
+  ```
+  then set `ocr_url = "http://127.0.0.1:8080/v1"`. Homebrew llama.cpp 1.1.0 can't
+  load Qwen4 models yet ("unknown pre-tokenizer"). Use Gemma there, or LM Studio for Qwen4.
+
+Tested 2026-12-25 with Gemma 4 12B: "Hello / good morning" in 8 s, a margin
+"Crazy!" in 6 s, both correct.
+
 ## Settings
 
 `~/.config/rmsend/config.toml` is written with comments on first run:
@@ -56,6 +107,10 @@ format = "pdf"            # pdf | epub, for articles and notes
 notes_margin = false      # wide right margin for handwriting
 markdown_dir = "~/Documents/rmsend/articles"
 output_dir = "~/Documents/rmsend"
+notebooks_dir = "~/Documents/rmsend/notebooks"   # pull: notebooks
+ocr_url = "http://127.0.0.1:1234/v1"   # pull: local vision model
+ocr_model = ""                          # "" = whatever the server has loaded
+ocr_api_key_env = "LM_API_TOKEN"        # env var holding the server's token
 ```
 
 ## Uploading
@@ -127,19 +182,15 @@ lines.
 
 ## Next steps
 
-**Round trip: get annotations back into the vault** (`rmsend pull`)
+`rmsend pull` (round trip v1) is done: highlights, margin notes and notebooks.
+Still to do:
 
-- **Highlights → article notes.** Download annotated documents with
-  rmapi and pull out highlights and margin notes. Append them to the matching
-  note in the articles folder (matched by the `source:` URL rmsend
-  already writes).
-- **Handwritten notebooks → the notebooks folder.** Render pages, turn the
-  handwriting into text with Claude's image reading, and file each page using
-  the vault templates (templates in your vault).
-- **Sketches → Mermaid diagrams** (Mermaid is a text format Obsidian renders as diagrams).
-- Main risk to check first: pulling highlights out of the Paper Pro's notebook
-  format (`.rm` v6, via `rmscene`/`rmc`). Prove it on one annotated article
-  before building the rest.
+- **Route notebook pages by tag into vault templates.** A page tagged `idea`,
+  `decision` or `research` becomes its own note in the notebooks folder, built from
+  templates in your vault. (Page tags didn't come
+  through in the first test sync; confirm where the Move stores them.)
+- **Sketches → Mermaid diagrams.**
+- Show highlight colours, so colours can carry meaning.
 
 ### Ideas to explore later
 

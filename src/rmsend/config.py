@@ -30,6 +30,18 @@ markdown_dir = "~/Documents/rmsend/articles"
 
 # Where generated PDFs and EPUBs are kept.
 output_dir = "~/Documents/rmsend"
+
+# --- rmsend pull ------------------------------------------------------------
+# Handwritten notebooks become notes here, one note per notebook.
+notebooks_dir = "~/Documents/rmsend/notebooks"
+
+# Local vision model that reads handwriting: any OpenAI-compatible server.
+# LM Studio: "http://127.0.0.1:1234/v1"   llama-server: "http://127.0.0.1:8080/v1"
+ocr_url = "http://127.0.0.1:1234/v1"
+# Model name as the server lists it ("" = whatever the server has loaded).
+ocr_model = ""
+# Name of the environment variable holding the server's API token, if it needs one.
+ocr_api_key_env = "LM_API_TOKEN"
 '''
 
 
@@ -41,6 +53,14 @@ class Config:
     notes_margin: bool = False
     markdown_dir: str = "~/Documents/rmsend/articles"
     output_dir: str = "~/Documents/rmsend"
+    notebooks_dir: str = "~/Documents/rmsend/notebooks"
+    ocr_url: str = "http://127.0.0.1:1234/v1"
+    ocr_model: str = ""
+    ocr_api_key_env: str = "LM_API_TOKEN"
+
+    @property
+    def notebooks_path(self) -> Path:
+        return Path(self.notebooks_dir).expanduser()
 
     @property
     def markdown_path(self) -> Path | None:
