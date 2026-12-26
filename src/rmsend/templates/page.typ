@@ -1,8 +1,9 @@
 // pandoc template: a Typst document sized to fill a reMarkable screen.
 // rmsend passes the page size, margins and font size for the chosen device
 // (see devices.py). Sizes below are in em so they scale with the font.
+// Greys and colours are kept dark: the colour e-ink screen shows them paler.
 
-#let horizontalRule = line(start: (20%, 0%), end: (80%, 0%), stroke: 0.4pt + luma(150))
+#let horizontalRule = line(start: (20%, 0%), end: (80%, 0%), stroke: 0.5pt + luma(80))
 #let divider = if "divider" in std { divider } else { horizontalRule }
 
 $if(highlighting-definitions)$
@@ -34,13 +35,13 @@ $endif$
 #show raw.where(block: true): it => block(
   width: 100%, fill: luma(242), inset: 4pt, radius: 2pt, it,
 )
-#show link: set text(fill: rgb("#1d4ed8"))
+#show link: set text(fill: rgb("#1e3a8a"))
 #show quote.where(block: true): it => block(
-  width: 100%, inset: (left: 6pt, y: 2pt), stroke: (left: 1.5pt + luma(170)), it.body,
+  width: 100%, inset: (left: 6pt, y: 2pt), stroke: (left: 1.5pt + luma(90)), it.body,
 )
 #show table: set text(size: 0.75em)
-#set table(inset: 3pt, stroke: 0.3pt + luma(180))
-#show figure.caption: set text(size: 0.8em, fill: luma(80))
+#set table(inset: 3pt, stroke: 0.4pt + luma(90))
+#show figure.caption: set text(size: 0.8em, fill: luma(25))
 #show footnote.entry: set text(size: 0.75em)
 // Shrink display equations and tables wider than the column instead of
 // letting them run off the page.
@@ -68,13 +69,13 @@ $if(author)$
 $endif$
 $if(byline)$
   #v(1pt)
-  #text(size: 0.75em, fill: luma(90))[$byline$]
+  #text(size: 0.75em, fill: luma(40))[$byline$]
 $endif$
 $if(source)$
   #linebreak()
   #text(size: 0.7em)[#link("$source$")[Original]]
 $endif$
 ]
-#line(length: 100%, stroke: 0.4pt + luma(170))
+#line(length: 100%, stroke: 0.5pt + luma(80))
 
 $body$

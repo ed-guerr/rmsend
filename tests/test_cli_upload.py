@@ -98,3 +98,20 @@ def test_device_option_from_cli_and_config(tmp_path, isolated_config):
     isolated_config.write_text(isolated_config.read_text() + 'device = "tablet"\n')
     with pytest.raises(ValueError, match="device"):
         config.load(isolated_config)
+
+
+def test_ink_option_for_pdfs(tmp_path, one_column_pdf, isolated_config):
+    import pymupdf
+    # default "dark": a copy is made even with --no-crop
+    assert cli.main([str(one_column_pdf), "--no-crop"]) == 0
+    assert (tmp_path / "out" / "plain.pdf").exists()
+    # "normal" + --no-crop sends the original as it is
+    (tmp_path / "out" / "plain.pdf").unlink()
+    assert cli.main([str(one_column_pdf), "--no-crop", "--ink", "normal"]) == 0
+    assert not (tmp_path / "out" / "plain.pdf").exists()
+    # bold works through the layout too
+    assert cli.main([str(one_column_pdf), "--sideways", "--ink", "bold"]) == 0
+    assert pymupdf.open(tmp_path / "out" / "plain.pdf").page_count > 0
+    isolated_config.write_text(isolated_config.read_text() + 'ink = "loud"\n')
+    with pytest.raises(ValueError, match="ink"):
+        config.load(isolated_config)

@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 import requests
 
 from . import config as config_mod
-from . import devices, pdftools, render, upload, webclip
+from . import devices, ink, pdftools, render, upload, webclip
 from .notes import load_note
 
 USAGE = """\
@@ -43,6 +43,9 @@ def build_parser() -> argparse.ArgumentParser:
                       help="only make the file")
     p.add_argument("-d", "--device", choices=sorted(devices.DEVICES),
                    help="screen to size PDFs for: move (7.3\", default) or pro (11.8\")")
+    p.add_argument("--ink", choices=ink.MODES,
+                   help="text contrast: normal, dark (default: grey/coloured text darker) "
+                        "or bold (dark + thicker letters)")
     p.add_argument("-f", "--folder", help="device folder for cloud uploads (default: /Inbox)")
     p.add_argument("--notes-margin", action=argparse.BooleanOptionalAction, default=None,
                    help="wide right margin for handwritten notes")
@@ -139,7 +142,16 @@ def _render_doc(doc: render.Doc, args, cfg, fallback: str) -> Path:
     if fmt == "epub":
         return render.to_epub(doc, out)
     margin = cfg.notes_margin if args.notes_margin is None else args.notes_margin
-    return render.to_pdf(doc, out, notes_margin=margin, device=_device(args, cfg))
+    pdf = render.to_pdf(doc, out, notes_margin=margin, device=_device(args, cfg))
+    if _ink(args, cfg) == "bold":  # the template is already dark; this thickens letters
+        tmp = pdf.with_suffix(".ink.pdf")
+        ink.enhance(pdf, tmp, "bold")
+        tmp.replace(pdf)
+    return pdf
+
+
+def _ink(args, cfg) -> str:
+    return args.ink or cfg.ink
 
 
 def _device(args, cfg) -> devices.Device:
@@ -150,10 +162,31 @@ def markdown_file(path: Path, args, cfg) -> Path:
     return _render_doc(load_note(path), args, cfg, path.stem)
 
 
-def pdf_file(path: Path, args, cfg) -> Path:
-    if args.no_crop and not (args.reflow or args.sideways):
+def pdf_file(path: Path, args, cfg, tmp: Path) -> Path:
+    mode = _ink(args, cfg)
+    if args.no_crop and not (args.reflow or args.sideways) and mode == "normal":
         return path
     out = _output_for(cfg, path.stem, "document", ".pdf")
+    if mode != "normal":
+        # Darken first, so the layout and its checks see the final colours.
+        # Thicker letters ("bold") are added to the finished file: they're
+        # slow to draw, and the checks draw every page several times.
+        darker = tmp / f"ink-{path.name}"
+        ink.enhance(path, darker, "dark")
+        path = darker
+    result = _lay_out(path, out, args, cfg)
+    if mode == "bold":
+        bold = tmp / f"bold-{out.name}"
+        ink.rewrite_pdf(result, bold, darken=False, outline=True)
+        shutil.copyfile(bold, out)
+        return out
+    return result
+
+
+def _lay_out(path: Path, out: Path, args, cfg) -> Path:
+    if args.no_crop and not (args.reflow or args.sideways):
+        shutil.copyfile(path, out)
+        return out
     report = lambda msg: print(f"  {msg}")  # noqa: E731
     if args.sideways:
         return pdftools.sideways(path, out, device=_device(args, cfg),
@@ -180,7 +213,7 @@ def make(item: str, args, cfg, session, tmp: Path) -> Path:
         raise ValueError(f"no such file: {item}")
     ext = path.suffix.lower()
     if ext == ".pdf":
-        return pdf_file(path, args, cfg)
+        return pdf_file(path, args, cfg, tmp)
     if ext in (".md", ".markdown"):
         return markdown_file(path, args, cfg)
     if ext == ".epub":

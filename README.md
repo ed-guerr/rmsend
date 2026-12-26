@@ -25,6 +25,7 @@ rmsend https://example.com/post --epub   # reflowable EPUB instead
 rmsend paper.pdf                         # trim white margins, then upload
 rmsend paper.pdf --reflow                # two-column paper → one column
 rmsend book.pdf --sideways               # one-column PDF → wide strips, read sideways
+rmsend book.pdf --ink bold               # darker, slightly thicker text
 rmsend "My note.md"                      # Obsidian/Markdown note → PDF
 rmsend URL --usb                         # over the USB cable, no cloud
 rmsend URL --device pro                  # size for the 11.8" Paper Pro instead
@@ -55,8 +56,8 @@ A letter or A4 page shown whole on the Move shrinks to about 45%, so 11 pt text
 looks like 5 pt. Held sideways, the Move is 163 mm wide, about the width of a
 printed text column. `--sideways` cuts each page into strips at the gaps between
 lines and stacks them onto wide pages, so text shows at about its printed size.
-`--turned` stores the same strips as upright pages turned a quarter, for when
-the device doesn't turn wide pages itself.
+On the Move, the wide pages turn with the device (tested). `--turned` stores
+the strips as upright pages turned a quarter instead, for readers that don't.
 
 Nothing is re-typeset: each strip is a copy of part of the original page, with
 sharp, highlightable text. What matters is where it cuts:
@@ -74,6 +75,26 @@ land in exactly one strip, and the strips must carry the same ink as the page
 (a missing image or clipped drawing shows up here). A page that fails goes out
 cropped instead, with a note. `--reflow` uses the same rules and checks;
 `--no-check` skips the checks. Checking takes about a minute for a 600-page book.
+
+## Text contrast (`--ink`)
+
+The Move's colour screen shows colours pastel and greys pale, so small grey or
+coloured text looks washed out, and thin fonts (LaTeX's Latin Modern) look
+faint. PDFs are rewritten so text stands out, and stays real text (sharp,
+searchable, highlightable):
+
+| `ink` | What it does |
+|---|---|
+| `normal` | leaves the PDF's colours as they are |
+| `dark` (default) | grey and near-black text → black; coloured text darker and more saturated. Only text: photos, shading, title bars and light text on dark bars are left alone |
+| `bold` | `dark`, plus a hairline outline around each letter in its own colour (2.5% of the font size), which thickens thin fonts |
+
+Set it in the config (`ink = "bold"`) or per send (`--ink bold`). Darkening
+happens before the layout, so the checks compare against the darkened page;
+the outline is added to the finished file. Web articles use a template whose
+greys are already dark; `bold` thickens them too. This uses
+[pikepdf](https://pikepdf.readthedocs.io) to read and rewrite page drawing
+instructions safely.
 
 ## Pulling annotations back (`rmsend pull`)
 
