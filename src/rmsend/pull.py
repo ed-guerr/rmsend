@@ -27,7 +27,7 @@ from pathlib import Path
 
 from . import rmdoc, upload, webclip
 from .config import Config
-from .ocr import MARGIN_PROMPT, NOTEBOOK_PROMPT, Ocr, OcrError
+from .ocr import MARGIN_PROMPT, NOTEBOOK_PROMPT, PROMPT_VERSION, Ocr, OcrError
 
 STATE_PATH = Path(os.environ.get("RMSEND_STATE", "~/.local/state/rmsend/pull.json")).expanduser()
 START = "<!-- rmsend:start (written by rmsend pull; changes inside are replaced) -->"
@@ -236,7 +236,7 @@ class Puller:
             parts += [f"> {p}" for p in passages]
             if page.pen_lines:
                 img = rmdoc.render_page(doc, page, pdf=pdf, ink=(220, 0, 0))
-                notes = self.read(img, MARGIN_PROMPT, f"margin:{page.digest}")
+                notes = self.read(img, MARGIN_PROMPT, f"margin:{PROMPT_VERSION}:{page.digest}")
                 if notes:
                     parts.append("\n".join(f"- ✍️ {n.strip()}" for n in notes.splitlines() if n.strip()))
                 elif notes is None:
@@ -258,7 +258,7 @@ class Puller:
             if page.tags:
                 heading += " " + " ".join(_tag(t) for t in page.tags)
             img = rmdoc.render_page(doc, page)
-            text = self.read(img, NOTEBOOK_PROMPT, f"notebook:{page.digest}")
+            text = self.read(img, NOTEBOOK_PROMPT, f"notebook:{PROMPT_VERSION}:{page.digest}")
             ref = save_image(img, note, doc, page)
             body = text if text else ("*(handwriting not transcribed)*" if text is None else "")
             parts.append(f"{heading}\n\n{body}\n\n![Page {page.index + 1}]({ref})".replace("\n\n\n", "\n\n"))

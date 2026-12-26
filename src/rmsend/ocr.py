@@ -10,16 +10,20 @@ import os
 import requests
 from PIL import Image
 
+# Bump when a prompt changes, so cached results from the old prompt are re-read.
+PROMPT_VERSION = "2"
 NOTEBOOK_PROMPT = (
-    "Transcribe the handwriting on this notebook page as Markdown. Keep the "
-    "writer's line breaks and lists. If part of the page is a drawing or "
-    "diagram rather than words, write [drawing: a short description] in its "
-    "place. Output only the transcription. If nothing is legible, output NONE."
+    "Transcribe the handwriting on this notebook page as Markdown, top to bottom. "
+    "Write only words that are actually written on the page; never guess or add words. "
+    "Keep the writer's line breaks. For each drawing, diagram or symbol (boxes, arrows, "
+    "shapes), write [drawing: short description] where it appears. "
+    "Output only the transcription. If nothing is legible, output NONE."
 )
 MARGIN_PROMPT = (
     "This is a page of a document a reader annotated. Their handwriting is in "
     "red ink; printed text is black or blue. Transcribe only the red "
-    "handwritten notes, exactly as written, one note per line. If a red mark "
+    "handwritten notes, exactly as written, one note per line. Write only words "
+    "that are actually written in red; never guess or add words. If a red mark "
     "is a drawing, arrow or underline rather than words, skip it. Output only "
     "the notes. If there are no handwritten words, output NONE."
 )

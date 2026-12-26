@@ -34,8 +34,9 @@ def test_move_highlight_is_one_passage_with_new_colour_code():
 def test_notebook_page_renders():
     doc = rmdoc.load(NOTEBOOK)
     assert doc.file_type == "notebook" and doc.name == "rmsend test"
+    assert [p.tags for p in doc.pages] == [["idea"], ["idea"]]  # page tags from the Move
     page = doc.pages[0]
-    assert len(page.pen_lines) == 20 and page.pdf_page is None
+    assert len(page.pen_lines) == 24 and page.pdf_page is None  # writing + box + arrow
     img = rmdoc.render_page(doc, page)
     assert img.width > 300 and img.height > 150
     assert img.convert("L").getextrema()[0] < 50  # ink was drawn
@@ -60,9 +61,10 @@ def test_notebook_note(puller, tmp_path):
     note = puller.process(NOTEBOOK, "/rmsend test")
     assert note == tmp_path / "rough" / "rmsend test.md"
     text = note.read_text()
-    assert "## Page 1" in text and "Hello\ngood morning" in text
+    assert "## Page 1 #idea" in text and "## Page 2 #idea" in text
+    assert "Hello\ngood morning" in text
     assert 'remarkable_id: "19475dcd-6eed-4657-a55e-2ff6dce5f4c7"' in text
-    assert len(list((tmp_path / "rough" / "attachments").glob("*.png"))) == 1
+    assert len(list((tmp_path / "rough" / "attachments").glob("*.png"))) == 2
 
 
 def test_article_updates_matching_note_and_keeps_user_text(puller, tmp_path):
