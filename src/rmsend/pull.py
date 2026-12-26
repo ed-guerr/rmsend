@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from . import rmdoc, upload, webclip
+from . import marks, rmdoc, upload, webclip
 from .config import Config
 from .ocr import MARGIN_PROMPT, NOTEBOOK_PROMPT, PROMPT_VERSION, Ocr, OcrError
 
@@ -216,6 +216,8 @@ class Puller:
         doc = rmdoc.load(path)
         marked = [p for p in doc.pages if p.has_marks]
         if not marked:
+            if doc.file_type != "notebook":
+                self.clear_marks(doc)
             return None
         if doc.file_type == "notebook":
             return self.notebook(doc, marked, entry_path)
@@ -226,6 +228,7 @@ class Puller:
         note = (find_note([md_dir, self.cfg.notebooks_path], doc.id, pdf_sources(doc))
                 or md_dir / f"{_safe(doc.name)}.md")
         pdf = doc.pdf_document()
+        located: list[tuple[str, float]] = []  # (highlight, position in document) for marks
         parts = [f"## reMarkable annotations", f"*Pulled {date.today().isoformat()} from "
                  f"`{entry_path or doc.name}`*"]
         for page in pages:
@@ -234,6 +237,8 @@ class Puller:
             if pdf is not None:
                 passages += rmdoc.marker_text(page, pdf)
             parts += [f"> {p}" for p in passages]
+            where = page.index / max(1, len(doc.pages) - 1)
+            located += [(p, where) for p in passages]
             if page.pen_lines:
                 img = rmdoc.render_page(doc, page, pdf=pdf, ink=(220, 0, 0))
                 notes = self.read(img, MARGIN_PROMPT, f"margin:{PROMPT_VERSION}:{page.digest}")
@@ -245,7 +250,20 @@ class Puller:
                 ref = save_image(rmdoc.render_page(doc, page, pdf=pdf), note, doc, page)
                 parts.append(f"![Page {page.index + 1}]({ref})")
         upsert_block(note, "\n\n".join(parts), {"remarkable_id": doc.id}, doc.name)
+        text, count = marks.mark(note.read_text(encoding="utf-8"), located)
+        note.write_text(text, encoding="utf-8")
+        if located:
+            print(f"  marked {count} of {len(located)} highlight(s) in the note's text")
         return note
+
+    def clear_marks(self, doc: rmdoc.RmDoc) -> None:
+        """Everything was erased on the device: unmark the note's text too."""
+        md_dir = self.cfg.markdown_path or self.cfg.notebooks_path
+        note = find_note([md_dir, self.cfg.notebooks_path], doc.id, pdf_sources(doc))
+        if note:
+            text = note.read_text(encoding="utf-8")
+            if marks.OPEN in text:
+                note.write_text(marks.unmark(text), encoding="utf-8")
 
     def notebook(self, doc: rmdoc.RmDoc, pages: list[rmdoc.Page], entry_path: str) -> Path:
         nb_dir = self.cfg.notebooks_path

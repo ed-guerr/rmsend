@@ -210,7 +210,10 @@ def render_page(doc: RmDoc, page: Page, *, pdf: pymupdf.Document | None = None,
         src = pdf[page.pdf_page]
         k = SCALE * zoom
         pix = src.get_pixmap(matrix=pymupdf.Matrix(k, k))
-        img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples).convert("RGBA")
+        # Draw on an RGB image: Pillow blends semi-transparent fills only
+        # there. On an RGBA image it replaces the pixels, and the highlight
+        # comes out as a solid block over the text.
+        img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
         draw = ImageDraw.Draw(img, "RGBA")
         cx = src.rect.width * SCALE / 2
         for h in (i for i in page._items() if isinstance(i, si.GlyphRange)):
@@ -218,7 +221,7 @@ def render_page(doc: RmDoc, page: Page, *, pdf: pymupdf.Document | None = None,
                 draw.rectangle([(r.x + cx) * zoom, r.y * zoom, (r.x + cx + r.w) * zoom,
                                 (r.y + r.h) * zoom], fill=(255, 220, 0, 90))
         _draw(draw, page.lines, cx, 0, zoom, ink)
-        return img.convert("RGB")
+        return img
 
     lines = page.lines
     if not lines:
@@ -228,9 +231,9 @@ def render_page(doc: RmDoc, page: Page, *, pdf: pymupdf.Document | None = None,
     pad = 40
     x0, y0 = min(xs) - pad, min(ys) - pad
     size = (int((max(xs) - x0 + pad) * zoom), int((max(ys) - y0 + pad) * zoom))
-    img = Image.new("RGBA", size, (255, 255, 255, 255))
+    img = Image.new("RGB", size, "white")
     _draw(ImageDraw.Draw(img, "RGBA"), lines, -x0, -y0, zoom, ink)
-    return img.convert("RGB")
+    return img
 
 
 def marker_text(page: Page, pdf: pymupdf.Document) -> list[str]:

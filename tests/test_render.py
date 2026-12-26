@@ -68,3 +68,19 @@ def test_bottom_strip_left_clear_for_device_page_label(tmp_path):
     for page in pymupdf.open(out):
         strip_top = page.rect.height - 13 / 25.4 * 72  # 13 mm
         assert all(b[3] <= strip_top + 0.5 for b in page.get_text("blocks"))
+
+
+def test_highlight_does_not_hide_text(tmp_path):
+    """Regression: highlights were drawn as solid yellow blocks over the text."""
+    from pathlib import Path
+    from rmsend import rmdoc
+    pdf = render.to_pdf(_doc(tmp_path, "word " * 300), tmp_path / "h.pdf")
+    doc = rmdoc.load(Path(__file__).parent / "fixtures" / "move-article-annotated.rmdoc")
+    doc.pdf = pdf.read_bytes()
+    page = next(p for p in doc.pages if p.has_marks)
+    page.pdf_page = 0
+    img = rmdoc.render_page(doc, page).convert("L")
+    r = next(i for i in page._items() if type(i).__name__ == "GlyphRange").rectangles[0]
+    cx = pymupdf.open(pdf)[0].rect.width * rmdoc.SCALE / 2
+    band = img.crop((int(r.x + cx), int(r.y), int(r.x + cx + r.w), int(r.y + r.h)))
+    assert band.getextrema()[0] < 120  # dark text visible under the highlight

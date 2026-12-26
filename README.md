@@ -65,11 +65,21 @@ rmsend pull --no-ocr         # skip handwriting recognition
     highlighter strokes are matched to the words under them);
   - margin notes, read by your local vision model;
   - a picture of the page with your ink on it, saved in `attachments/`.
+- **Highlights are also marked in the note's own text** with
+  `<mark class="rmsend">…</mark>`, which Obsidian shows as a highlight. This
+  works for notes rmsend saved when sending, since they're the PDF's source.
+  Matching ignores quotes, dashes, line-end hyphens and Markdown formatting;
+  repeated phrases are placed by page position; highlights shorter than 8
+  letters or that can't be found are left as quotes only. Marks never go in
+  code, math, links' addresses, front matter or rmsend's section, and each pull
+  redraws them, so erasing a highlight on the Move unmarks it. Your own
+  `==highlights==` are never touched.
 - **Handwritten notebooks** become one note each in `notebooks_dir`
   (the notebooks folder), page by page: the transcription, page tags as
   `#tags`, and a picture of each page.
-- rmsend writes only between `<!-- rmsend:start -->` and `<!-- rmsend:end -->`,
-  and replaces that block on each pull. Anything you add outside it is kept.
+- Apart from those `<mark class="rmsend">` tags, rmsend writes only between
+  `<!-- rmsend:start -->` and `<!-- rmsend:end -->`, and replaces that block on
+  each pull. Anything you add outside it is kept.
 - Read-only on the device: `pull` only uses rmapi's `find`, `ls` and `get`.
 - Handwriting results are cached by page, so unchanged pages aren't re-read.
   If the vision model is offline, notes say *(handwriting not transcribed)*
