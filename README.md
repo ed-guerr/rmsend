@@ -77,9 +77,10 @@ rmsend pull --no-ocr         # skip handwriting recognition
   `==highlights==` are never touched.
 - **Colours match the device.** Yellow highlights use Obsidian's own highlight
   colour; other colours become `<mark class="rmsend" style="background: …">`.
-  The page images use the same colours. The Move stores some highlight colours
-  only as a number, so the table in `rmdoc.py` (`HIGHLIGHT_HEX`) maps each code
-  to a colour. Unknown codes show as yellow until they're added.
+  The page images use the same colours. The Move stores highlight colours only
+  as a number, so the table in `rmdoc.py` (`HIGHLIGHT_HEX`) maps each code to a
+  colour: 3 yellow, 4 green, 5 pink, 14 blue, 15 orange, 16 gray (calibrated
+  on a Move). Unknown codes show as yellow until they're added.
 - **Handwritten notebooks** become one note each in `notebooks_dir`
   (the notebooks folder), page by page: the transcription, page tags as
   `#tags`, and a picture of each page.
@@ -219,7 +220,8 @@ Still to do:
   templates in your vault. (Page tags didn't come
   through in the first test sync; confirm where the Move stores them.)
 - **Sketches → Mermaid diagrams.**
-- Show highlight colours, so colours can carry meaning.
+- Let highlight colours carry meaning (e.g. blue = definition, pink = disagree)
+  by routing or tagging the quotes by colour.
 
 ### Ideas to explore later
 

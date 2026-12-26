@@ -163,7 +163,11 @@ def test_highlight_colours():
     from rmscene import scene_items as si
     assert rmdoc.highlight_hex(si.PenColor.GREEN, None) == "#a8e6a1"
     assert rmdoc.highlight_hex(si.PenColor.HIGHLIGHT, (12, 200, 99, 255)) == "#0cc863"  # stored colour wins
-    assert rmdoc.highlight_hex(si.PenColor(14), (0, 0, 0, 255)) == rmdoc.DEFAULT_HIGHLIGHT  # black = unset
+    # Move codes, calibrated on the device; black RGBA means "not set"
+    assert rmdoc.highlight_hex(si.PenColor(14), (0, 0, 0, 255)) == "#9cc7ff"  # blue
+    assert rmdoc.highlight_hex(si.PenColor(15), (0, 0, 0, 255)) == "#ffc078"  # orange
+    assert rmdoc.highlight_hex(si.PenColor(16), (0, 0, 0, 255)) == "#d0d0d0"  # gray
+    assert rmdoc.highlight_hex(si.PenColor(99), (0, 0, 0, 255)) == rmdoc.DEFAULT_HIGHLIGHT
     doc = rmdoc.load(ARTICLE)
     hl = next(p for p in doc.pages if p.has_marks).glyph_highlights[0]
     assert hl.hex.startswith("#") and len(hl.hex) == 7

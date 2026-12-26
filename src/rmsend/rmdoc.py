@@ -45,8 +45,9 @@ INK_RGB = {
 
 
 # Highlight colours by the code stored in the ink file. Codes 0-13 are named in
-# rmscene; the Paper Pro / Move add newer ones (e.g. 14) that only show up as
-# numbers. CALIBRATE: fill in what each code looks like on the device.
+# rmscene; the Paper Pro / Move add newer ones that only show up as numbers.
+# Calibrated on a Move highlighter (2026-12-25): 3 yellow, 4 green, 5 pink,
+# 14 blue, 15 orange, 16 gray. The Move stores no RGB for highlights.
 DEFAULT_HIGHLIGHT = "#ffe066"  # yellow
 HIGHLIGHT_HEX = {
     "YELLOW": "#ffe066", "YELLOW_2": "#ffe066", "HIGHLIGHT": "#ffe066",
@@ -54,6 +55,9 @@ HIGHLIGHT_HEX = {
     "PINK": "#ffadd2", "MAGENTA": "#ffadd2",
     "BLUE": "#9cc7ff", "CYAN": "#9cc7ff",
     "RED": "#ff9e9e", "GRAY": "#d0d0d0", "GRAY_OVERLAP": "#d0d0d0",
+    "COLOR_14": "#9cc7ff",  # blue
+    "COLOR_15": "#ffc078",  # orange
+    "COLOR_16": "#d0d0d0",  # gray
 }
 
 
@@ -160,7 +164,8 @@ class RmDoc:
         return pymupdf.open(stream=self.pdf, filetype="pdf") if self.pdf else None
 
 
-def load(path: Path) -> RmDoc:
+def load(path: Path | str) -> RmDoc:
+    path = Path(path)
     with zipfile.ZipFile(path) as z:
         names = z.namelist()
         content_name = next(n for n in names if n.endswith(".content"))
