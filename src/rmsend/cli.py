@@ -44,8 +44,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-d", "--device", choices=sorted(devices.DEVICES),
                    help="screen to size PDFs for: move (7.3\", default) or pro (11.8\")")
     p.add_argument("--ink", choices=ink.MODES,
-                   help="contrast: normal, dark (grey/coloured text darker), bold (default: "
-                        "dark + thicker letters) or vivid (bold + stronger colours, "
+                   help="contrast: normal, dark (grey/coloured text darker), bold (dark + "
+                        "thicker letters) or vivid (default: bold + stronger colours, "
                         "bolder figures)")
     p.add_argument("-f", "--folder", help="device folder for cloud uploads (default: /Inbox)")
     p.add_argument("--notes-margin", action=argparse.BooleanOptionalAction, default=None,

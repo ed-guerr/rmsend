@@ -102,7 +102,7 @@ def test_device_option_from_cli_and_config(tmp_path, isolated_config):
 
 def test_ink_option_for_pdfs(tmp_path, one_column_pdf, isolated_config):
     import pymupdf
-    # default "bold": a copy is made even with --no-crop
+    # default "vivid": a copy is made even with --no-crop
     assert cli.main([str(one_column_pdf), "--no-crop"]) == 0
     assert (tmp_path / "out" / "plain.pdf").exists()
     # "normal" + --no-crop sends the original as it is

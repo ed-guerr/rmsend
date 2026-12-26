@@ -29,7 +29,7 @@ format = "pdf"
 # "dark" (grey text → black, coloured text deeper), "bold" (dark, plus
 # slightly thicker letters for thin fonts) or "vivid" (bold, plus stronger
 # colours in shapes and pictures, and bolder lines and text in diagrams).
-ink = "bold"
+ink = "vivid"
 
 # Wider right margin on generated PDFs, for handwritten notes.
 notes_margin = false
@@ -60,7 +60,7 @@ class Config:
     folder: str = "/Inbox"
     format: str = "pdf"
     device: str = "move"
-    ink: str = "bold"
+    ink: str = "vivid"
     notes_margin: bool = False
     markdown_dir: str = "~/Documents/rmsend/articles"
     output_dir: str = "~/Documents/rmsend"

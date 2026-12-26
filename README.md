@@ -88,8 +88,8 @@ searchable, highlightable):
 |---|---|
 | `normal` | leaves the PDF's colours as they are |
 | `dark` | grey and near-black text → black; coloured text darker and more saturated. Only text: photos, shading, title bars and light text on dark bars are left alone |
-| `bold` (default) | `dark`, plus a hairline outline around each letter in its own colour (2.5% of the font size), which thickens thin fonts |
-| `vivid` | `bold`, plus stronger colours and bolder figures (below) |
+| `bold` | `dark`, plus a hairline outline around each letter in its own colour (2.5% of the font size), which thickens thin fonts |
+| `vivid` (default) | `bold`, plus stronger colours and bolder figures (below) |
 
 `vivid` also changes what's drawn and pictured:
 
