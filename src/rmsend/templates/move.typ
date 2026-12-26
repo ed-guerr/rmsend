@@ -12,9 +12,9 @@ $endif$
 #set page(
   width: 91.8mm,
   height: 163.2mm,
-  margin: (left: 5mm, right: $right-margin$, top: 6mm, bottom: 9mm),
-  numbering: "1",
-  number-align: center,
+  // The Move draws its own "page x of y" over the bottom of the screen, so
+  // leave that strip empty and skip a page number of our own.
+  margin: (left: 5mm, right: $right-margin$, top: 6mm, bottom: 13mm),
 )
 #set text(font: ("Charter", "Libertinus Serif"), size: 10pt, lang: "en", hyphenate: true)
 #set par(justify: false, leading: 0.58em, spacing: 0.95em)

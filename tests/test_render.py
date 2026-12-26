@@ -61,3 +61,10 @@ def test_epub(tmp_path):
     out = render.to_epub(_doc(tmp_path, "# Part\n\nText.\n", source="https://example.com/a"),
                          tmp_path / "a.epub")
     assert out.read_bytes()[:2] == b"PK"
+
+
+def test_bottom_strip_left_clear_for_device_page_label(tmp_path):
+    out = render.to_pdf(_doc(tmp_path, "line of text\n\n" * 300), tmp_path / "b.pdf")
+    for page in pymupdf.open(out):
+        strip_top = page.rect.height - 13 / 25.4 * 72  # 13 mm
+        assert all(b[3] <= strip_top + 0.5 for b in page.get_text("blocks"))

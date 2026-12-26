@@ -42,3 +42,10 @@ def test_crop_trims_margins_and_keeps_text(one_column_pdf, tmp_path):
     assert len(dst) == len(src)
     assert dst[0].rect.width < src[0].rect.width - 150  # 1.5in margins each side
     assert marks(out) == marks(one_column_pdf)
+
+
+def test_reflow_leaves_bottom_strip_clear(two_column_pdf, tmp_path):
+    out = pdftools.reflow(two_column_pdf, tmp_path / "out.pdf")
+    for page in pymupdf.open(out):
+        strip_top = page.rect.height - page.rect.width * pdftools.BOTTOM_RESERVE
+        assert all(b[3] <= strip_top + 0.5 for b in page.get_text("blocks"))

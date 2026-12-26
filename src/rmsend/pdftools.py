@@ -17,6 +17,9 @@ from statistics import median
 import pymupdf
 
 MOVE_ASPECT = 163.2 / 91.8  # height / width of the Move's screen
+# Bottom strip the Move covers with its "page x of y" label, as a fraction of
+# the screen width (13 mm of 91.8 mm), kept empty on reflowed pages.
+BOTTOM_RESERVE = 13 / 91.8
 PAD = 4.0          # points of white kept around cropped content
 GAP = 5.0          # points between regions stacked on one reflowed page
 MIN_GUTTER = 5.0   # narrowest white strip that counts as a column gutter
@@ -240,7 +243,8 @@ def reflow(src_path: Path, out_path: Path, *, min_share: float = 0.5) -> Path:
     margin = 0.06 * col_w
     page_w = col_w + 2 * margin
     page_h = page_w * MOVE_ASPECT
-    usable = page_h - 2 * margin
+    bottom = page_w * BOTTOM_RESERVE
+    usable = page_h - margin - bottom
 
     out = pymupdf.open()
     page = None
@@ -264,7 +268,7 @@ def reflow(src_path: Path, out_path: Path, *, min_share: float = 0.5) -> Path:
         scale = min(1.0, col_w / r.rect.width) if r.rect.width > col_w * 1.05 else 1.0
         top = r.rect.y0
         while top < r.rect.y1 - 0.5:
-            remaining = page_h - margin - cursor
+            remaining = page_h - bottom - cursor
             rest = pymupdf.Rect(r.rect.x0, top, r.rect.x1, r.rect.y1)
             if rest.height * scale <= remaining:
                 place(r, rest, scale)
