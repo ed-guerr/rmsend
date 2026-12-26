@@ -84,3 +84,14 @@ def test_highlight_does_not_hide_text(tmp_path):
     cx = pymupdf.open(pdf)[0].rect.width * rmdoc.SCALE / 2
     band = img.crop((int(r.x + cx), int(r.y), int(r.x + cx + r.w), int(r.y + r.h)))
     assert band.getextrema()[0] < 120  # dark text visible under the highlight
+
+
+def test_paper_pro_page_size(tmp_path):
+    from rmsend.devices import DEVICES
+    out = render.to_pdf(_doc(tmp_path, "Some text.\n"), tmp_path / "pro.pdf", device=DEVICES["pro"])
+    page = pymupdf.open(out)[0]
+    mm = 25.4 / 72
+    assert page.rect.width * mm == pytest.approx(179.7, abs=0.1)
+    assert page.rect.height * mm == pytest.approx(239.6, abs=0.1)
+    strip_top = page.rect.height - 16 / mm
+    assert all(b[3] <= strip_top + 0.5 for b in page.get_text("blocks"))

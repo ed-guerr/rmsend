@@ -16,10 +16,12 @@ from statistics import median
 
 import pymupdf
 
-MOVE_ASPECT = 163.2 / 91.8  # height / width of the Move's screen
-# Bottom strip the Move covers with its "page x of y" label, as a fraction of
-# the screen width (13 mm of 91.8 mm), kept empty on reflowed pages.
-BOTTOM_RESERVE = 13 / 91.8
+from .devices import DEVICES, Device
+
+MOVE_ASPECT = DEVICES["move"].aspect  # height / width of the Move's screen
+# Bottom strip the device covers with its "page x of y" label, as a fraction
+# of the screen width, kept empty on reflowed pages.
+BOTTOM_RESERVE = DEVICES["move"].bottom_reserve
 PAD = 4.0          # points of white kept around cropped content
 GAP = 5.0          # points between regions stacked on one reflowed page
 MIN_GUTTER = 5.0   # narrowest white strip that counts as a column gutter
@@ -225,7 +227,8 @@ def page_regions(page: pymupdf.Page) -> tuple[list[Region], bool]:
     return regions, True
 
 
-def reflow(src_path: Path, out_path: Path, *, min_share: float = 0.5) -> Path:
+def reflow(src_path: Path, out_path: Path, *, min_share: float = 0.5,
+           device: Device = DEVICES["move"]) -> Path:
     src = pymupdf.open(src_path)
     regions: list[Region] = []
     two_col = 0
@@ -242,8 +245,8 @@ def reflow(src_path: Path, out_path: Path, *, min_share: float = 0.5) -> Path:
     col_w = median(col_widths)
     margin = 0.06 * col_w
     page_w = col_w + 2 * margin
-    page_h = page_w * MOVE_ASPECT
-    bottom = page_w * BOTTOM_RESERVE
+    page_h = page_w * device.aspect
+    bottom = page_w * device.bottom_reserve
     usable = page_h - margin - bottom
 
     out = pymupdf.open()

@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 import requests
 
 from . import config as config_mod
-from . import pdftools, render, upload, webclip
+from . import devices, pdftools, render, upload, webclip
 from .notes import load_note
 
 USAGE = """\
@@ -41,6 +41,8 @@ def build_parser() -> argparse.ArgumentParser:
                       help="upload over USB (USB web interface must be on)")
     dest.add_argument("--no-upload", dest="upload", action="store_const", const="none",
                       help="only make the file")
+    p.add_argument("-d", "--device", choices=sorted(devices.DEVICES),
+                   help="screen to size PDFs for: move (7.3\", default) or pro (11.8\")")
     p.add_argument("-f", "--folder", help="device folder for cloud uploads (default: /Inbox)")
     p.add_argument("--notes-margin", action=argparse.BooleanOptionalAction, default=None,
                    help="wide right margin for handwritten notes")
@@ -129,7 +131,11 @@ def _render_doc(doc: render.Doc, args, cfg, fallback: str) -> Path:
     if fmt == "epub":
         return render.to_epub(doc, out)
     margin = cfg.notes_margin if args.notes_margin is None else args.notes_margin
-    return render.to_pdf(doc, out, notes_margin=margin)
+    return render.to_pdf(doc, out, notes_margin=margin, device=_device(args, cfg))
+
+
+def _device(args, cfg) -> devices.Device:
+    return devices.get(args.device or cfg.device)
 
 
 def markdown_file(path: Path, args, cfg) -> Path:
@@ -141,8 +147,12 @@ def pdf_file(path: Path, args, cfg) -> Path:
         return path
     out = _output_for(cfg, path.stem, "document", ".pdf")
     if args.reflow:
+        device = _device(args, cfg)
+        if device.name == "Paper Pro":
+            print("  note: on the 11.8\" Paper Pro, reflowed columns show text about twice its "
+                  "printed size; plain cropping is often easier to read")
         try:
-            return pdftools.reflow(path, out)
+            return pdftools.reflow(path, out, device=device)
         except pdftools.NotTwoColumn as exc:
             print(f"  doesn't look like a two-column paper ({exc}); cropping margins instead")
     return pdftools.crop(path, out)

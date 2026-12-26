@@ -12,7 +12,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-TEMPLATE = Path(__file__).parent / "templates" / "move.typ"
+from .devices import DEVICES, Device
+
+TEMPLATE = Path(__file__).parent / "templates" / "page.typ"
 # Image types Typst renders directly; anything else is converted to PNG first.
 TYPST_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
 EPUB_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".svg"}
@@ -169,6 +171,17 @@ def _auto_table_columns(typ: Path) -> None:
         typ.write_text(fixed, encoding="utf-8")
 
 
+def _page_vars(device: Device, notes_margin: bool) -> list[str]:
+    right = device.notes_margin_mm if notes_margin else device.margin_x_mm
+    values = {
+        "page-width": f"{device.width_mm}mm", "page-height": f"{device.height_mm}mm",
+        "margin-left": f"{device.margin_x_mm}mm", "margin-right": f"{right}mm",
+        "margin-top": f"{device.margin_top_mm}mm", "margin-bottom": f"{device.margin_bottom_mm}mm",
+        "font-size": f"{device.font_pt}pt",
+    }
+    return [arg for k, v in values.items() for arg in ("-V", f"{k}={v}")]
+
+
 def _tag_pdf(path: Path, doc: Doc) -> None:
     """Record the source URL in the PDF so `rmsend pull` can find the note."""
     import pymupdf
@@ -180,7 +193,8 @@ def _tag_pdf(path: Path, doc: Doc) -> None:
         pdf.saveIncr()
 
 
-def to_pdf(doc: Doc, out: Path, *, notes_margin: bool = False) -> Path:
+def to_pdf(doc: Doc, out: Path, *, notes_margin: bool = False,
+           device: Device = DEVICES["move"]) -> Path:
     pandoc, typst = require("pandoc"), require("typst")
     with tempfile.TemporaryDirectory(prefix="rmsend-") as t:
         tmp = Path(t)
@@ -195,7 +209,7 @@ def to_pdf(doc: Doc, out: Path, *, notes_margin: bool = False) -> Path:
             src_typ = tmp / "doc.typ"
             cmd = [pandoc, str(_write_ast(ast, tmp)), "-f", "json", "-t", "typst",
                    "--template", str(TEMPLATE), "--metadata-file", str(meta),
-                   "-V", f"right-margin={'24mm' if notes_margin else '5mm'}",
+                   *_page_vars(device, notes_margin),
                    "-o", str(src_typ)]
             if doc.byline:
                 cmd += ["-V", f"byline={_typst_text(doc.byline)}"]

@@ -86,3 +86,15 @@ def test_cli_markdown_to_pdf_no_upload(tmp_path, capsys):
     assert cli.main([str(note)]) == 0
     assert (tmp_path / "out" / "Hello.pdf").exists()
     assert "not uploaded" in capsys.readouterr().out
+
+
+def test_device_option_from_cli_and_config(tmp_path, isolated_config):
+    note = tmp_path / "Pro.md"
+    note.write_text("Text.\n")
+    assert cli.main([str(note), "--device", "pro"]) == 0
+    import pymupdf
+    w = pymupdf.open(tmp_path / "out" / "Pro.pdf")[0].rect.width * 25.4 / 72
+    assert w == pytest.approx(179.7, abs=0.1)
+    isolated_config.write_text(isolated_config.read_text() + 'device = "tablet"\n')
+    with pytest.raises(ValueError, match="device"):
+        config.load(isolated_config)

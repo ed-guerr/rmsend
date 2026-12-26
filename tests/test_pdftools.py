@@ -49,3 +49,12 @@ def test_reflow_leaves_bottom_strip_clear(two_column_pdf, tmp_path):
     for page in pymupdf.open(out):
         strip_top = page.rect.height - page.rect.width * pdftools.BOTTOM_RESERVE
         assert all(b[3] <= strip_top + 0.5 for b in page.get_text("blocks"))
+
+
+def test_reflow_for_paper_pro_uses_its_shape(two_column_pdf, tmp_path):
+    from rmsend.devices import DEVICES
+    pro = DEVICES["pro"]
+    out = pdftools.reflow(two_column_pdf, tmp_path / "pro.pdf", device=pro)
+    for page in pymupdf.open(out):
+        assert page.rect.height / page.rect.width == pytest.approx(pro.aspect, rel=1e-3)
+    assert marks(out) == list(range(1, 61))

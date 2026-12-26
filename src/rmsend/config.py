@@ -19,6 +19,9 @@ upload = "cloud"
 # device's USB web interface last had open (usually My files).
 folder = "/Inbox"
 
+# Which screen PDFs are sized for: "move" (Paper Pro Move, 7.3") or "pro" (Paper Pro, 11.8").
+device = "move"
+
 # Default format for web articles and Markdown: "pdf" or "epub".
 format = "pdf"
 
@@ -50,6 +53,7 @@ class Config:
     upload: str = "cloud"
     folder: str = "/Inbox"
     format: str = "pdf"
+    device: str = "move"
     notes_margin: bool = False
     markdown_dir: str = "~/Documents/rmsend/articles"
     output_dir: str = "~/Documents/rmsend"
@@ -85,6 +89,8 @@ def load(path: Path | None = None) -> Config:
     cfg = Config(**data)
     if cfg.upload not in ("cloud", "usb", "none"):
         raise ValueError(f"{path}: upload must be cloud, usb or none, not {cfg.upload!r}")
+    if cfg.device not in ("move", "pro"):
+        raise ValueError(f"{path}: device must be move or pro, not {cfg.device!r}")
     if cfg.format not in ("pdf", "epub"):
         raise ValueError(f"{path}: format must be pdf or epub, not {cfg.format!r}")
     return cfg
