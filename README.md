@@ -51,7 +51,7 @@ overwrites anything there.
 | [Typst](https://typst.app) | articles and notes → PDF | `brew install typst` | the release tarball (see below) |
 | [Go](https://go.dev) 1.23+ | building rmapi, once | `brew install go` | from [go.dev/dl](https://go.dev/dl/) |
 | [rmapi](https://github.com/ddvk/rmapi) | cloud uploads and `rmsend pull` | built from source (step 2) | built from source (step 2) |
-| a local vision model | handwriting in `pull`, translation in `paper` (optional) | [LM Studio](https://lmstudio.ai) or llama-server | LM Studio or llama-server |
+| a local vision model | handwriting in `pull`, translation in `paper` (optional) | [LM Studio](https://lmstudio.ai), or [llama.cpp](https://github.com/ggml-org/llama.cpp): `brew install llama.cpp` | LM Studio, or llama.cpp's release binaries ([see below](#the-local-vision-model)) |
 
 USB uploads need none of rmapi or Go. Making papers on a schedule uses launchd
 on macOS and a systemd user timer on Linux, both already part of the system.
@@ -500,10 +500,13 @@ To translate, set it on the edition (`translate = "en"`) or for one run
 | `en` | articles in English |
 | `bilingual` | each paragraph, with its English under it as a quote; the English title under the original |
 
-Translation uses your **local** model (the same server as handwriting
-recognition, `ocr_url`), so nothing leaves your computer. It takes about a minute
-per article. If the model isn't running, the articles come untranslated, with
-a note at the top saying so.
+Translation uses your **local** model, LM Studio or llama.cpp's llama-server
+(the same server as handwriting recognition, `ocr_url`; see
+[The local vision model](#the-local-vision-model)), so nothing leaves your
+computer. A short article takes about 20 seconds with Gemma 4 12B on
+llama-server, and about a minute and a half with a large Qwen model in LM Studio.
+If the model isn't running, the articles come untranslated, with a note at the
+top saying so.
 
 ### Making papers on a schedule
 
@@ -555,7 +558,8 @@ How it behaves:
   shows the end of it).
 - The job doesn't see your shell's environment (`~/.zshrc`, `~/.bashrc`). If your local
   model needs a token (`LM_API_TOKEN`), scheduled translation won't have it:
-  translate those editions by hand, or use a model server without a token.
+  translate those editions by hand, or use a model server without a token
+  (llama-server needs none).
 
 ### Highlights in a paper
 
@@ -634,15 +638,22 @@ on your computer; nothing is sent anywhere else. Set `ocr_url` (and optionally `
   as Qwen4-35B-A3B or Gemma 4 12B. If the server requires an API token, put it
   in the environment variable named by `ocr_api_key_env` (default
   `LM_API_TOKEN`), for example in `~/.zshrc`.
-- **llama-server** (no token needed):
+- **llama.cpp** (`llama-server`, no token needed). Install it with
+  `brew install llama.cpp` on macOS; on Linux, download a release from
+  [github.com/ggml-org/llama.cpp/releases](https://github.com/ggml-org/llama.cpp/releases)
+  (or build it). It needs a GGUF model and, to read handwriting, the model's
+  `mmproj` file. If LM Studio has already downloaded one, use its files:
   ```
   M=~/.lmstudio/models/lmstudio-community/gemma-4-12B-it-QAT-GGUF
   llama-server -m $M/gemma-4-12B-it-QAT-Q4_0.gguf --mmproj $M/mmproj-gemma-4-12B-it-QAT-BF16.gguf \
     --host 127.0.0.1 --port 8080 -c 8192 -ngl 99
   ```
-  then set `ocr_url = "http://127.0.0.1:8080/v1"`. Homebrew llama.cpp 1.1.0
-  can't load Qwen4 models yet ("unknown pre-tokenizer"); use Gemma there, or
-  LM Studio for Qwen4.
+  or let llama-server download a model from Hugging Face with `-hf`
+  (`llama-server -hf lmstudio-community/gemma-4-12B-it-QAT-GGUF --port 8080 -c 8192`),
+  which fetches the matching `mmproj` too. Then set
+  `ocr_url = "http://127.0.0.1:8080/v1"`. Translation alone works without
+  `--mmproj`. Homebrew llama.cpp 1.1.0 can't load Qwen4 models yet ("unknown
+  pre-tokenizer"); use Gemma there, or LM Studio for Qwen4.
 
 The same server translates papers (`translate = "en"` or `"bilingual"`).
 Models that "think" before answering (Gemma 4, Qwen) are asked not to, since
@@ -879,7 +890,8 @@ One page fills the screen, so text shows at its printed size. `--reflow` and
 | An article comes out empty or partial | the page builds its content with JavaScript: try `--full-page` |
 | A `--sideways` page "sent cropped" | a check failed for that page, so it was sent whole instead of cut wrong |
 | Handwriting "not transcribed" | start LM Studio or llama-server (`rmsend doctor` shows whether it's reachable), then `rmsend pull` again |
-| A paper says "Not translated" | the local model wasn't running when it was made |
+| A paper says "Not translated" | the local model (LM Studio or llama-server) wasn't running when it was made |
+| "ran out of room before answering" | the model's answer was cut off; with a thinking model, a server that ignores the request not to think. Load a non-thinking model, or turn thinking off in the server's settings |
 | A scheduled paper didn't come | `rmsend schedule status` (was the computer on? see the log). Linux: were you logged in? (`loginctl enable-linger $USER`) |
 | Linux: `pandoc` fails on Typst output | your pandoc is older than 3.1.2; install the release `.deb` / tarball |
 | "unknown setting" or "unknown source" | a typo in the config; the message names it |
