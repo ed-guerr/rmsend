@@ -627,8 +627,8 @@ unchanged pages aren't read again; if the model is offline, the note says
 
 ### The local vision model
 
-Handwriting is read by an OpenAI-compatible model server on your computer; nothing
-is sent anywhere else. Set `ocr_url` (and optionally `ocr_model`) in the config.
+Handwriting is read, and papers translated, by an OpenAI-compatible model server
+on your computer; nothing is sent anywhere else. Set `ocr_url` (and optionally `ocr_model`) in the config.
 
 - **LM Studio** (default, `http://127.0.0.1:1234/v1`): load a vision model such
   as Qwen4-35B-A3B or Gemma 4 12B. If the server requires an API token, put it
@@ -643,6 +643,11 @@ is sent anywhere else. Set `ocr_url` (and optionally `ocr_model`) in the config.
   then set `ocr_url = "http://127.0.0.1:8080/v1"`. Homebrew llama.cpp 1.1.0
   can't load Qwen4 models yet ("unknown pre-tokenizer"); use Gemma there, or
   LM Studio for Qwen4.
+
+The same server translates papers (`translate = "en"` or `"bilingual"`).
+Models that "think" before answering (Gemma 4, Qwen) are asked not to, since
+their thinking would use up the answer; with Gemma 4 12B on llama-server a
+short article translates in about 20 seconds.
 
 With Gemma 4 12B, short handwritten lines are read correctly in 6–8 seconds.
 

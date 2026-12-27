@@ -50,20 +50,39 @@ class Ocr:
         except requests.RequestException:
             return False
 
+    def _ask(self, body: dict, what: str) -> str:
+        """POST a chat request; the answer's text. Thinking models are asked
+        not to think (llama.cpp's chat_template_kwargs; servers that refuse the
+        option get the request again without it): their thoughts would use up
+        the answer's tokens and leave it empty."""
+        if self.model:
+            body["model"] = self.model
+        body = {**body, "chat_template_kwargs": {"enable_thinking": False}}
+        for attempt in range(2):
+            try:
+                r = requests.post(self.url + "/chat/completions", json=body, headers=self.headers,
+                                  timeout=self.timeout)
+            except requests.RequestException as exc:
+                raise OcrError(f"{what} not reachable at {self.url}: {exc}") from exc
+            if r.status_code in (400, 422) and "chat_template_kwargs" in body and attempt == 0:
+                body = {k: v for k, v in body.items() if k != "chat_template_kwargs"}
+                continue
+            break
+        if not r.ok:
+            raise OcrError(f"{what} error {r.status_code}: {r.text[:300]}")
+        choice = r.json()["choices"][0]
+        text = (choice["message"].get("content") or "").strip()
+        if not text and choice.get("finish_reason") == "length":
+            raise OcrError(f"{what} ran out of room before answering"
+                           + (" (it spent it thinking: turn thinking off for this model)"
+                              if choice["message"].get("reasoning_content") else ""))
+        return text
+
     def complete(self, prompt: str, max_tokens: int = 4000) -> str:
         """A text-only request (used to translate articles)."""
         body = {"messages": [{"role": "user", "content": prompt}], "temperature": 0,
                 "max_tokens": max_tokens}
-        if self.model:
-            body["model"] = self.model
-        try:
-            r = requests.post(self.url + "/chat/completions", json=body, headers=self.headers,
-                              timeout=self.timeout)
-        except requests.RequestException as exc:
-            raise OcrError(f"local model not reachable at {self.url}: {exc}") from exc
-        if not r.ok:
-            raise OcrError(f"local model error {r.status_code}: {r.text[:300]}")
-        return (r.json()["choices"][0]["message"]["content"] or "").strip()
+        return self._ask(body, "local model")
 
     def read(self, image: Image.Image, prompt: str) -> str:
         image = image.copy()
@@ -79,16 +98,7 @@ class Ocr:
             "temperature": 0,
             "max_tokens": 1500,
         }
-        if self.model:
-            body["model"] = self.model
-        try:
-            r = requests.post(self.url + "/chat/completions", json=body, headers=self.headers,
-                              timeout=self.timeout)
-        except requests.RequestException as exc:
-            raise OcrError(f"vision model not reachable at {self.url}: {exc}") from exc
-        if not r.ok:
-            raise OcrError(f"vision model error {r.status_code}: {r.text[:300]}")
-        text = r.json()["choices"][0]["message"]["content"] or ""
+        text = self._ask(body, "vision model")
         text = text.strip()
         if text.startswith("```"):
             text = text.strip("`").removeprefix("markdown").strip()
