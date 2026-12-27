@@ -1,7 +1,7 @@
 [project]
 name = "rmsend"
 version = "0.1.0"
-description = "Send web articles, Markdown notes and PDFs to a reMarkable Paper Pro Move"
+description = "Send web articles, Markdown notes, PDFs and daily news papers to a reMarkable Paper Pro or Move, sized for its screen, and bring highlights and handwriting back to Obsidian. Local-first, macOS and Linux."
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]

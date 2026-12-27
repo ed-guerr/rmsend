@@ -8,6 +8,8 @@ It runs on **macOS and Linux**, and everything runs on your own computer.
 rmsend only ever **adds** documents to your device: it never deletes, moves or
 overwrites anything there.
 
+rmsend is an independent project, not affiliated with or endorsed by reMarkable AS.
+
 ## What it's for
 
 | You want to… | Command | Section |
