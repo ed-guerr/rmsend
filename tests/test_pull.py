@@ -1,5 +1,6 @@
-"""rmsend pull, tested on real files from a Paper Pro Move (ink and metadata
-only; the article PDF is left out)."""
+"""rmsend pull, tested on files from a Paper Pro Move: real metadata, page
+tags and highlights, with every handwritten stroke replaced by a synthetic
+straight line (the article PDF is left out)."""
 
 import json
 import os
@@ -28,7 +29,7 @@ def test_move_highlight_is_one_passage_with_new_colour_code():
     hl = marked[0].glyph_highlights
     assert [h.text for h in hl] == [HIGHLIGHT]
     assert hl[0].colour == "COLOR_14"  # Move colour unknown to rmscene's enum
-    assert len(marked[0].pen_lines) == 8  # the "Crazy!" margin note
+    assert len(marked[0].pen_lines) == 8  # a margin note (synthetic strokes)
 
 
 def test_notebook_page_renders():
@@ -36,7 +37,7 @@ def test_notebook_page_renders():
     assert doc.file_type == "notebook" and doc.name == "rmsend test"
     assert [p.tags for p in doc.pages] == [["idea"], ["idea"]]  # page tags from the Move
     page = doc.pages[0]
-    assert len(page.pen_lines) == 24 and page.pdf_page is None  # writing + box + arrow
+    assert len(page.pen_lines) == 24 and page.pdf_page is None  # 24 synthetic strokes
     img = rmdoc.render_page(doc, page)
     assert img.width > 300 and img.height > 150
     assert img.convert("L").getextrema()[0] < 50  # ink was drawn
