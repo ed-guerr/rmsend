@@ -54,7 +54,7 @@ ocr_model = ""
 ocr_api_key_env = "LM_API_TOKEN"
 
 # --- rmsend paper -----------------------------------------------------------
-# Daily bundles of news articles. Editions tech, world, india and mexico come
+# Bundles of news articles. Editions tech, world, india, mexico and monthly come
 # with rmsend (see `rmsend paper --list`); change them or add your own here.
 # [paper]
 # folder = "/Daily"          # device folder for bundles
@@ -66,6 +66,9 @@ ocr_api_key_env = "LM_API_TOKEN"
 #
 # [paper.editions.mexico]
 # translate = "en"           # "off" (default), "en", or "bilingual"; uses the local model above
+#
+# [paper.editions.monthly]   # about 4 hours in 45-minute sittings
+# schedule = "monthly 1 08:00"
 #
 # [paper.sources.my-blog]    # a source of your own
 # name = "My favourite blog"

@@ -302,7 +302,7 @@ def paper_command(argv: list[str], cfg) -> int:
         epilog="Editions and sources: rmsend paper --list. Configure them under [paper] "
                f"in {config_mod.CONFIG_PATH}.")
     p.add_argument("editions", nargs="*", metavar="EDITION",
-                   help="tech, world, india, mexico or your own; join with + (tech+mexico)")
+                   help="tech, world, india, mexico, monthly or your own; join with + (tech+mexico)")
     p.add_argument("--minutes", type=int, help="reading time to fill (default: the edition's)")
     p.add_argument("--translate", choices=("off", "en", "bilingual"),
                    help="non-English articles: keep (off), English, or both, paragraph by "
@@ -328,16 +328,16 @@ def paper_command(argv: list[str], cfg) -> int:
                 if made is None:
                     print("  nothing new to read")
                     return True, "nothing new"
-                out, articles = made
-                print(f"  file: {out}")
-                print(f"  {send(out, how, folder)}")
+                print(f"  file: {made.pdf}")
+                print(f"  {send(made.pdf, how, folder)}")
             except (requests.RequestException, ValueError, render.RenderError,
                     upload.UploadError, RuntimeError, OSError) as exc:
                 print(f"  error: {exc}", file=sys.stderr)
                 return False, str(exc)
         if how != "none":
-            paper.mark_sent(articles, edition)
-        return True, f"{len(articles)} articles"
+            paper.mark_sent(made.articles, edition, made.passed)
+        note = f", {len(made.passed)} saved for a long-read paper" if made.passed else ""
+        return True, f"{len(made.articles)} articles{note}"
 
     if not args.due:
         ok, _ = run(paper.combine(cat, args.editions))

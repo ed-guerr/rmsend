@@ -1,6 +1,6 @@
 """rmsend paper: a daily bundle of articles from news feeds, as one PDF.
 
-An *edition* (tech, world, india, mexico, or your own) names its sources, how
+An *edition* (tech, world, india, mexico, monthly, or your own) names its sources, how
 long the bundle should take to read and, optionally, when it should be made.
 Sources and default editions ship in rmsend/sources/*.toml; the config's
 [paper] section adds to or changes them.
@@ -38,6 +38,7 @@ WPM = 230                 # reading speed for "N min"
 MIN_WORDS = 200           # shorter is a teaser, a paywall or a video page
 MAX_TRIES = 30            # articles fetched at most while filling one bundle
 KEEP_DAYS = 90            # how long sent links and manifests are remembered
+WAIT_DAYS = 45            # how long a passed-on long read waits for a long-read paper
 IMAGE_PX = 1200           # pictures wider than this are shrunk (the Move is 954 px wide)
 
 
@@ -58,8 +59,10 @@ class Source:
     url: str = ""
     language: str = "en"
     min_points: int = 250      # hackernews only
+    days: float = 1.5          # hackernews only: stories from this many days back
     max_age_days: float = 2
     limit: int = 3             # most articles from this source in one bundle
+    max_minutes: int = 0       # longest article to take (0: the edition's)
     skip: list[str] = field(default_factory=list)   # title patterns (regex, any case)
 
 
@@ -72,6 +75,15 @@ class Edition:
     schedule: str = ""         # e.g. "daily 06:00", "weekdays 06:30", "sat 08:00"
     skip: list[str] = field(default_factory=list)
     translate: str = "off"     # off | en | bilingual (non-English sources)
+    max_minutes: int = 0       # longest article (0: half of minutes)
+    min_minutes: int = 0       # shortest article (0: no limit)
+    sitting_minutes: int = 0   # split into parts of about this long (0: one part)
+    long_reads: bool = False   # takes articles too long for other editions
+    max_age_days: float = 0    # look back this far in every source (0: each source's own)
+
+    @property
+    def longest(self) -> int:
+        return self.max_minutes or max(5, self.minutes // 2)
 
 
 @dataclass
@@ -153,7 +165,12 @@ def combine(cat: Catalog, names: list[str]) -> Edition:
         sources=list(dict.fromkeys(s for e in eds for s in e.sources)),
         minutes=sum(e.minutes for e in eds),
         skip=[p for e in eds for p in e.skip],
-        translate=next((e.translate for e in eds if e.translate != "off"), "off"))
+        translate=next((e.translate for e in eds if e.translate != "off"), "off"),
+        max_minutes=max(e.longest for e in eds),
+        min_minutes=min(e.min_minutes for e in eds),
+        sitting_minutes=max(e.sitting_minutes for e in eds),
+        long_reads=any(e.long_reads for e in eds),
+        max_age_days=max(e.max_age_days for e in eds))
 
 
 # ----------------------------------------------------------------- schedule
@@ -162,11 +179,27 @@ DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 DAY_SETS = {"daily": set(range(7)), "weekdays": set(range(5)), "weekends": {5, 6}}
 
 
-def parse_schedule(text: str) -> tuple[set[int], dt.time]:
-    """'daily 06:00', 'weekdays 06:30', 'weekends 08:00', 'mon,thu 07:00'."""
-    m = re.fullmatch(r"\s*([a-z,]+)\s+(\d{1,2}):(\d{2})\s*", text.lower())
+def parse_schedule(text: str):
+    """'daily 06:00', 'weekdays 06:30', 'weekends 08:00', 'mon,thu 07:00' or
+    'monthly 1 08:00' (day of the month; a day past a month's end means its
+    last day). Returns (matches(date) -> bool, time)."""
+    m = re.fullmatch(r"\s*(monthly\s+(\d{1,2})|[a-z,]+)\s+(\d{1,2}):(\d{2})\s*", text.lower())
     if not m:
-        raise ValueError(f"schedule {text!r}: write it like 'daily 06:00' or 'mon,thu 07:00'")
+        raise ValueError(f"schedule {text!r}: write it like 'daily 06:00', 'mon,thu 07:00' "
+                         "or 'monthly 1 08:00'")
+    hour, minute = int(m[3]), int(m[4])
+    if hour > 23 or minute > 59:
+        raise ValueError(f"schedule {text!r}: no such time")
+    at = dt.time(hour, minute)
+    if m[2]:
+        monthday = int(m[2])
+        if not 1 <= monthday <= 31:
+            raise ValueError(f"schedule {text!r}: no day {monthday} in a month")
+
+        def monthly(day: dt.date) -> bool:
+            last = (day.replace(day=28) + dt.timedelta(days=4)).replace(day=1) - dt.timedelta(days=1)
+            return day.day == min(monthday, last.day)
+        return monthly, at
     days: set[int] = set()
     for word in m[1].split(","):
         if word in DAY_SETS:
@@ -175,29 +208,26 @@ def parse_schedule(text: str) -> tuple[set[int], dt.time]:
             days.add(DAYS.index(word[:3]))
         else:
             raise ValueError(f"schedule {text!r}: unknown day {word!r}")
-    hour, minute = int(m[2]), int(m[3])
-    if hour > 23 or minute > 59:
-        raise ValueError(f"schedule {text!r}: no such time")
-    return days, dt.time(hour, minute)
+    return (lambda day: day.weekday() in days), at
 
 
 def last_slot(schedule: str, now: dt.datetime) -> dt.datetime:
     """The most recent scheduled time at or before now."""
-    days, at = parse_schedule(schedule)
-    for back in range(8):
+    matches, at = parse_schedule(schedule)
+    for back in range(63):
         day = (now - dt.timedelta(days=back)).date()
         slot = dt.datetime.combine(day, at, tzinfo=now.tzinfo)
-        if day.weekday() in days and slot <= now:
+        if matches(day) and slot <= now:
             return slot
     raise ValueError(f"schedule {schedule!r} never comes")
 
 
 def next_slot(schedule: str, now: dt.datetime) -> dt.datetime:
-    days, at = parse_schedule(schedule)
-    for ahead in range(8):
+    matches, at = parse_schedule(schedule)
+    for ahead in range(63):
         day = (now + dt.timedelta(days=ahead)).date()
         slot = dt.datetime.combine(day, at, tzinfo=now.tzinfo)
-        if day.weekday() in days and slot > now:
+        if matches(day) and slot > now:
             return slot
     raise ValueError(f"schedule {schedule!r} never comes")
 
@@ -224,7 +254,8 @@ def load_state() -> dict:
         state = json.loads((state_dir() / "paper.json").read_text())
     except (OSError, ValueError):
         state = {}
-    for key, empty in (("sent", {}), ("queue", []), ("scheduled", {}), ("results", {})):
+    for key, empty in (("sent", {}), ("queue", []), ("waiting", []), ("scheduled", {}),
+                       ("results", {})):
         state.setdefault(key, empty)
     return state
 
@@ -273,7 +304,8 @@ class Candidate:
     points: int | None = None
     comments: int | None = None
     discussion: str = ""
-    queued: bool = False
+    queued: bool = False       # saved by you (rmsend queue)
+    waiting: bool = False      # passed on: too long for an earlier paper
 
 
 def _when(text: str) -> dt.datetime | None:
@@ -316,9 +348,9 @@ def parse_feed(source: Source, xml: bytes) -> list[Candidate]:
 
 def fetch_source(source: Source, session: requests.Session, now: dt.datetime) -> list[Candidate]:
     if source.kind == "hackernews":
-        since = int(now.timestamp() - 36 * 3600)
+        since = int(now.timestamp() - source.days * 86400)
         r = session.get("https://hn.algolia.com/api/v1/search", timeout=20, params={
-            "tags": "story", "hitsPerPage": 60,
+            "tags": "story", "hitsPerPage": 100,
             "numericFilters": f"created_at_i>{since},points>{source.min_points}"})
         r.raise_for_status()
         hits = sorted(r.json().get("hits", []), key=lambda h: -(h.get("points") or 0))
@@ -345,12 +377,20 @@ def same_story(a: str, b: str) -> bool:
 
 def candidates(edition: Edition, cat: Catalog, session: requests.Session, state: dict,
                now: dt.datetime, report=print) -> list[Candidate]:
-    """In the order they should be tried: your queue, then the sources in
-    turn (each one's best first)."""
+    """In the order they should be tried: your queue, then (for long-read
+    editions) articles passed on as too long for an earlier paper, then the
+    sources in turn (each one's best first)."""
     sent = state["sent"]
     queued = [Candidate(Source("queue", "Saved for later", max_age_days=1e9), q["url"],
                         q["url"], queued=True)
               for q in state["queue"] if q.get("edition") in (None, *edition.id.split("+"))]
+    waiting_urls = {norm_url(w["url"]) for w in state.get("waiting", [])}
+    if edition.long_reads:
+        fits = lambda w: (edition.min_minutes * WPM <= w["words"] <= edition.longest * WPM)  # noqa: E731
+        queued += [Candidate(Source("waiting", w["source"], max_age_days=1e9, limit=10**6),
+                             w["title"], w["url"], waiting=True)
+                   for w in state.get("waiting", [])
+                   if fits(w) and norm_url(w["url"]) not in sent]
     lists = []
     for sid in edition.sources:
         source = cat.sources[sid]
@@ -361,10 +401,11 @@ def candidates(edition: Edition, cat: Catalog, session: requests.Session, state:
             continue
         skip = [re.compile(p, re.I) for p in source.skip + edition.skip]
         fresh = [c for c in found
-                 if norm_url(c.url) not in sent
+                 if norm_url(c.url) not in sent and norm_url(c.url) not in waiting_urls
                  and not any(p.search(c.title) for p in skip)
                  and (c.published is None
-                      or now - c.published <= dt.timedelta(days=source.max_age_days))]
+                      or now - c.published <= dt.timedelta(
+                          days=edition.max_age_days or source.max_age_days))]
         lists.append(fresh)
     order: list[Candidate] = list(queued)
     depth = max((len(lst) for lst in lists), default=0)
@@ -399,9 +440,22 @@ class Article:
         return max(1, round(self.words / WPM))
 
 
+END_OF_FREE = re.compile(
+    r"^#+\s*(this post is for paid subscribers|keep reading with a \d+-day free trial"
+    r"|this (post|episode) is for paid subscribers)\b", re.I | re.M)
+FURNITURE = re.compile(r"^#+\s*(discussion about this (post|video|episode|podcast)\b|ready for more\?)",
+                       re.I | re.M)
+
+
 def tidy_body(body: str, title: str) -> str:
-    """Drop a repeated title or standfirst: sites often put the summary in the
-    page twice."""
+    """Drop a repeated title or standfirst (sites often put the summary in the
+    page twice), and what follows a newsletter's comments heading. A post cut
+    off at a paywall says where the free part ends."""
+    if m := FURNITURE.search(body):
+        body = body[:m.start()]
+    if m := END_OF_FREE.search(body):
+        body = body[:m.start()].rstrip() + ("\n\n*The rest of this post is for paid "
+                                            "subscribers; the free part ends here.*")
     blocks = [b for b in re.split(r"\n{2,}", body.strip()) if b.strip()]
     out: list[str] = []
     for b in blocks:
@@ -451,17 +505,26 @@ def clip(c: Candidate, session: requests.Session, work: Path) -> Article | None:
     return Article(c, result, words)
 
 
-def choose(order: list[Candidate], minutes: int, fetch, report=print) -> list[Article]:
-    """Fill the reading time in order. Saved articles always come; a source's
-    articles stop at its limit; an article that would run well over the time
-    left is passed over for a shorter one further down."""
+def choose(order: list[Candidate], minutes: int, fetch, report=print, *, longest: int = 0,
+           shortest: int = 0, pass_up_to: int = 0) -> tuple[list[Article], list[Article]]:
+    """Fill the reading time in order; returns (picked, passed on).
+
+    - Saved articles (rmsend queue) always come, whatever their length.
+    - Any other article must fit the time left (with 15% slack) and be no
+      longer than `longest` minutes (or its source's max_minutes) and no
+      shorter than `shortest`.
+    - An article too long here but no longer than `pass_up_to` minutes is
+      passed on, for a long-read edition to take later.
+    - A source's articles stop at its limit."""
     budget = minutes * WPM
     picked: list[Article] = []
+    passed: list[Article] = []
     used = 0
     per_source: dict[str, int] = {}
     tries = 0
+    max_tries = max(MAX_TRIES, minutes * 20 // 45)
     for c in order:
-        if not c.queued and (budget - used < 150 or tries >= MAX_TRIES):
+        if not c.queued and (budget - used < 150 or tries >= max_tries):
             break
         if not c.queued and per_source.get(c.source.id, 0) >= c.source.limit:
             continue
@@ -474,14 +537,26 @@ def choose(order: list[Candidate], minutes: int, fetch, report=print) -> list[Ar
         if art is None:
             report(f"! skipped {c.title[:60]} (too short: a teaser or paywall)")
             continue
-        if not c.queued and picked and used + art.words > budget * 1.15:
-            continue
+        if not c.queued:
+            cap = c.source.max_minutes or longest
+            if cap and art.minutes > cap:
+                if pass_up_to > cap and art.minutes <= pass_up_to and not c.waiting:
+                    passed.append(art)
+                    report(f"> {c.source.name}: {art.clip.title[:60]} ({art.minutes} min) "
+                           "saved for a long-read paper")
+                else:
+                    report(f"! skipped {art.clip.title[:60]} ({art.minutes} min: too long)")
+                continue
+            if art.minutes < shortest:
+                continue
+            if used + art.words > budget * 1.15:
+                continue
         picked.append(art)
         used += art.words
         if not c.queued:
             per_source[c.source.id] = per_source.get(c.source.id, 0) + 1
         report(f"+ {c.source.name}: {art.clip.title[:70]} ({art.minutes} min)")
-    return picked
+    return picked, passed
 
 
 # ------------------------------------------------------------- translation
@@ -565,14 +640,14 @@ def llm_asker(cfg):
 # ------------------------------------------------------------------ bundle
 
 
-def _demote(md: str) -> str:
-    """Article headings sit under the article's own title."""
+def _demote(md: str, levels: int = 1) -> str:
+    """Article headings sit under the article's own title (and its part)."""
     out, fence = [], False
     for line in md.splitlines():
         if line.lstrip().startswith(("```", "~~~")):
             fence = not fence
         if not fence and re.match(r"#{1,5} ", line):
-            line = "#" + line
+            line = ("#" * levels + line) if line.index(" ") + levels <= 6 else line
         out.append(line)
     return "\n".join(out)
 
@@ -591,23 +666,88 @@ def _byline(art: Article) -> str:
     return line
 
 
-def bundle_markdown(articles: list[Article], *, notice: str = "") -> str:
+def split_sittings(articles: list[Article], per: int) -> list[list[Article]]:
+    """Articles grouped into sittings of about `per` minutes: never splitting
+    an article, keeping the sittings even, and putting a source's articles in
+    different sittings where it can. Each sitting keeps the paper's order."""
+    # An article of most of a sitting or more is a sitting of its own; the
+    # rest are shared out evenly.
+    big = [i for i, a in enumerate(articles) if a.minutes >= 0.8 * per]
+    rest = [i for i in range(len(articles)) if i not in big]
+    left = sum(articles[i].minutes for i in rest)
+    # as many sittings as brings each nearest to `per`
+    n = min(range(1, len(rest) + 1), key=lambda k: abs(left / k - per)) if rest else 0
+    parts: list[list[int]] = [[] for _ in range(n)]
+    loads = [0] * n
+    for i in sorted(rest, key=lambda k: -articles[k].words):
+        src = articles[i].candidate.source.id
+        free = [p for p in range(n) if all(articles[k].candidate.source.id != src for k in parts[p])]
+        p = min(free or range(n), key=lambda q: loads[q])
+        parts[p].append(i)
+        loads[p] += articles[i].minutes
+    parts = sorted([sorted(p) for p in parts if p] + [[i] for i in big], key=lambda p: p[0])
+    return [[articles[k] for k in p] for p in parts]
+
+
+def _contents_line(i: int, a: Article) -> str:
+    c = a.candidate
+    where = urlparse(a.clip.url).netloc.removeprefix("www.") if c.queued else c.source.name
+    extra = f" · {c.points} points on HN" if c.points else ""
+    return f"{i}. [{a.clip.title}](#a{i})  \n   {where} · {a.minutes} min{extra}"
+
+
+def _article_block(i: int, a: Article, level: int) -> list[str]:
+    return [f"{'#' * level} {a.clip.title} {{#a{i}}}", "",
+            *([f"*{a.title_en}*", ""] if a.title_en else []),
+            _byline(a) + "  ", f"<{a.clip.url}>", "",
+            _demote(a.clip.body, level)]
+
+
+PAGEBREAK = ["", "```{=typst}", "#pagebreak()", "```", ""]
+
+
+def bundle_markdown(articles: list[Article], *, notice: str = "", sitting: int = 0) -> str:
+    """The paper as Markdown: a contents page, then the articles, each on a
+    new page. With `sitting` minutes, articles are grouped into parts read in
+    one sitting each: the contents list them by part, each part opens on its
+    own heading (in the device's table of contents) and ends saying what's next."""
     total = sum(a.words for a in articles)
-    parts = [f"*{len(articles)} articles · about {round(total / WPM)} minutes*"]
+    groups = split_sittings(articles, sitting) if sitting else [articles]
+    head = f"*{len(articles)} articles · about {round(total / WPM)} minutes"
+    if len(groups) > 1:
+        head += f" · {len(groups)} sittings of about {sitting} minutes"
+    # The device's table of contents lists parts and articles, not every
+    # heading inside the articles.
+    deepest = 2 if len(groups) > 1 else 1
+    hide = ", ".join(f"heading.where(level: {lvl})" for lvl in range(deepest + 1, 7))
+    parts = ["```{=typst}", f"#show selector.or({hide}): set heading(bookmarked: false)", "```",
+             "", head + "*"]
     if notice:
         parts += ["", f"*{notice}*"]
     parts += ["", "## Contents", ""]
-    for i, a in enumerate(articles, 1):
-        c = a.candidate
-        where = urlparse(a.clip.url).netloc.removeprefix("www.") if c.queued else c.source.name
-        extra = f" · {c.points} points on HN" if c.points else ""
-        parts.append(f"{i}. [{a.clip.title}](#a{i})  \n   {where} · {a.minutes} min{extra}")
-    for i, a in enumerate(articles, 1):
-        parts += ["", "```{=typst}", "#pagebreak()", "```", "",
-                  f"# {a.clip.title} {{#a{i}}}", "",
-                  *([f"*{a.title_en}*", ""] if a.title_en else []),
-                  _byline(a) + "  ", f"<{a.clip.url}>", "",
-                  _demote(a.clip.body)]
+    numbered: list[list[tuple[int, Article]]] = []
+    n = 0
+    for g in groups:
+        numbered.append([(n + k + 1, a) for k, a in enumerate(g)])
+        n += len(g)
+    minutes = [sum(a.minutes for _, a in g) for g in numbered]
+    for p, g in enumerate(numbered, 1):
+        if len(groups) > 1:
+            parts += ["", f"**[Part {p} · about {minutes[p - 1]} min](#p{p})**", ""]
+        parts += [_contents_line(i, a) for i, a in g]
+    for p, g in enumerate(numbered, 1):
+        for k, (i, a) in enumerate(g):
+            parts += PAGEBREAK
+            if len(groups) > 1:
+                if k == 0:
+                    parts += [f"# Part {p} · about {minutes[p - 1]} min {{#p{p}}}", ""]
+                parts += _article_block(i, a, 2)
+            else:
+                parts += _article_block(i, a, 1)
+        if len(groups) > 1:
+            nxt = (f"Next: part {p + 1}, about {minutes[p]} min." if p < len(groups)
+                   else "That's the whole paper.")
+            parts += ["", "---", "", f"*End of part {p}. {nxt}*"]
     return "\n".join(parts)
 
 
@@ -679,9 +819,23 @@ def find_manifest(pdf_subject: str) -> dict | None:
     return data
 
 
+@dataclass
+class Made:
+    pdf: Path
+    articles: list[Article]
+    passed: list[Article]       # too long here: saved for a long-read edition
+
+
+def pass_up_to(edition: Edition, cat: Catalog) -> int:
+    """The longest article some other long-read edition would take (0: none)."""
+    own = set(edition.id.split("+"))
+    return max((e.longest for e in cat.editions.values() if e.long_reads and e.id not in own),
+               default=0)
+
+
 def make(edition: Edition, cat: Catalog, cfg, work: Path, *, translate: str | None = None,
          minutes: int | None = None, session=None, now: dt.datetime | None = None,
-         report=print) -> tuple[Path, list[Article]] | None:
+         report=print) -> Made | None:
     """Build one bundle PDF in cfg's output folder; None if nothing to read."""
     from . import devices, ink, render
 
@@ -690,7 +844,9 @@ def make(edition: Edition, cat: Catalog, cfg, work: Path, *, translate: str | No
     work.mkdir(parents=True, exist_ok=True)
     state = load_state()
     order = candidates(edition, cat, session, state, now, report)
-    articles = choose(order, minutes or edition.minutes, lambda c: clip(c, session, work), report)
+    articles, passed = choose(order, minutes or edition.minutes, lambda c: clip(c, session, work),
+                              report, longest=edition.longest, shortest=edition.min_minutes,
+                              pass_up_to=pass_up_to(edition, cat))
     if not articles:
         return None
     shrink_images(work / "attachments")
@@ -715,7 +871,8 @@ def make(edition: Edition, cat: Catalog, cfg, work: Path, *, translate: str | No
     day = now.astimezone().date()
     name = doc_name(edition, day)
     title = f"{edition.title} Paper — {day.strftime('%a %b %-d, %Y')}"
-    doc = render.Doc(title=title, body=bundle_markdown(articles, notice=notice),
+    body = bundle_markdown(articles, notice=notice, sitting=edition.sitting_minutes)
+    doc = render.Doc(title=title, body=body,
                      resource_dir=work, subject=f"rmsend-paper:{name}")
     cfg.output_path.mkdir(parents=True, exist_ok=True)
     out = cfg.output_path / f"{name}.pdf"
@@ -725,17 +882,28 @@ def make(edition: Edition, cat: Catalog, cfg, work: Path, *, translate: str | No
         ink.enhance(out, tmp, cfg.ink)
         shutil.copyfile(tmp, out)
     save_manifest(name, edition, articles, article_pages(out, len(articles)), work)
-    return out, articles
+    return Made(out, articles, passed)
 
 
-def mark_sent(articles: list[Article], edition: Edition) -> None:
+def mark_sent(articles: list[Article], edition: Edition, passed: list[Article] = ()) -> None:
+    """After a paper was sent: remember its links, take its saved and
+    passed-on articles off their lists, and keep the ones it passed on."""
     state = load_state()
     today = dt.date.today().isoformat()
     for a in articles:
         for url in (a.candidate.url, a.clip.url):
             state["sent"][norm_url(url)] = today
-    done = {norm_url(a.candidate.url) for a in articles if a.candidate.queued}
+    done = {norm_url(a.candidate.url) for a in articles}
     state["queue"] = [q for q in state["queue"] if norm_url(q["url"]) not in done]
+    waiting = [w for w in state.get("waiting", []) if norm_url(w["url"]) not in done]
+    have = {norm_url(w["url"]) for w in waiting}
+    for a in passed:
+        if norm_url(a.candidate.url) not in have:
+            waiting.append({"url": a.candidate.url, "title": a.clip.title,
+                            "source": a.candidate.source.name, "words": a.words,
+                            "added": today})
+    cutoff = (dt.date.today() - dt.timedelta(days=WAIT_DAYS)).isoformat()
+    state["waiting"] = [w for w in waiting if w["added"] >= cutoff]
     save_state(state)
 
 
@@ -743,8 +911,16 @@ def describe(cat: Catalog, out=sys.stdout) -> None:
     for e in sorted(cat.editions.values(), key=lambda e: e.id):
         mark = " (default)" if e.id == cat.settings.default else ""
         when = e.schedule or "on request"
-        print(f"{e.id}{mark}: {e.title}, {e.minutes} min, {when}"
-              + (f", translate {e.translate}" if e.translate != "off" else ""), file=out)
+        extra = [f"articles up to {e.longest} min"]
+        if e.min_minutes:
+            extra.append(f"at least {e.min_minutes} min")
+        if e.sitting_minutes:
+            extra.append(f"in {e.sitting_minutes}-min sittings")
+        if e.long_reads:
+            extra.append("takes passed-on long reads")
+        if e.translate != "off":
+            extra.append(f"translate {e.translate}")
+        print(f"{e.id}{mark}: {e.title}, {e.minutes} min, {when} ({', '.join(extra)})", file=out)
         for sid in e.sources:
             s = cat.sources[sid]
             lang = f" [{s.language}]" if s.language != "en" else ""

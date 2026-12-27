@@ -350,7 +350,7 @@ discussion).
 
 ```
 rmsend paper                      # the default edition (tech)
-rmsend paper world                # another edition: tech, world, india, mexico, or your own
+rmsend paper world                # another edition: tech, world, india, mexico, monthly, or your own
 rmsend paper tech+mexico          # several editions in one bundle
 rmsend paper india --minutes 20   # a shorter one
 rmsend paper mexico --translate en
@@ -359,7 +359,7 @@ rmsend paper --no-upload          # just make the file (nothing is marked as sen
 ```
 
 An **edition** is a named list of sources plus how long the bundle should take
-to read, and optionally when it should be made. Four ship with rmsend:
+to read, and optionally when it should be made. Five ship with rmsend:
 
 | Edition | Sources | Reading time |
 |---|---|---|
@@ -367,6 +367,7 @@ to read, and optionally when it should be made. Four ship with rmsend:
 | `world` | BBC World, Al Jazeera, DW, NPR World | 30 min |
 | `india` | The Hindu, The Indian Express, Scroll, Hindustan Times | 30 min |
 | `mexico` | Mexico News Daily, El País México, El Universal, La Jornada (the last three in Spanish) | 30 min |
+| `monthly` | the month's most-voted Hacker News stories, long reads other papers passed on, Quanta, IEEE Spectrum, MIT Technology Review, Rest of World | 4 hours, in 45-minute sittings ([below](#the-monthly-paper-read-in-sittings)) |
 
 More sources ship ready to add to any edition (see `rmsend paper --list`):
 Lobsters, The Register, TechCrunch, 404 Media, Rest of World, MIT Technology
@@ -384,16 +385,61 @@ included.)
 3. **Articles fill the reading time**, at 230 words a minute. An article that
    would run well over the time left is passed over for a shorter one, and
    each source gives at most 3 articles (its `limit`).
-4. **Left out:**
+4. **No article longer than half the paper** (the edition's `max_minutes`): a
+   45-minute daily takes articles up to 22 minutes, so one long interview can
+   never become the whole paper. Too-long articles aren't lost: they're
+   [passed on](#long-reads-passed-on) to a long-read paper.
+5. **Left out:**
    - articles you've already been sent (remembered for 90 days);
    - the same story from a second source;
    - titles matching a `skip` pattern (The Verge skips deals and gift guides);
    - articles older than the source's `max_age_days` (2 days; 7 for blogs that post weekly);
    - pages that convert to under 200 words (teasers, paywalls, video pages);
-   - Hacker News text-only posts (Ask HN, Tell HN), and stories under 250 points.
+   - Hacker News text-only posts (Ask HN, Tell HN), and stories under 250 points;
+   - in editions with `min_minutes`, articles shorter than that.
+
+Newsletter clutter is cut (a Substack post's comments heading and what follows),
+and a post that stops at a paywall says so: *"The rest of this post is for paid
+subscribers; the free part ends here."*
 
 Photos are shrunk to the screen's width, which keeps a paper to a few MB, and
 the paper gets the same `ink` treatment as any PDF.
+
+### Long reads passed on
+
+An edition with `long_reads = true` (the shipped `monthly`, or your own
+weekend edition) takes the articles other papers found too long:
+
+- When a daily meets an article longer than its limit, the article is put on a
+  waiting list if some long-read edition would take it (it fits that edition's
+  `max_minutes`); otherwise it's skipped. The daily says which:
+  `> Dwarkesh: … (61 min) saved for a long-read paper`.
+- The next long-read paper puts waiting articles first, after your saved ones,
+  if they fit its own limits. A weekend edition taking up to 45 minutes gets
+  the medium ones; the monthly (up to 90) gets the rest.
+- Waiting articles aren't offered to the dailies again, and wait 45 days at most.
+  Only papers that were actually sent add to the list (not `--no-upload`).
+
+### The monthly paper, read in sittings
+
+A long paper read over several sittings. Give the shipped `monthly` edition a
+schedule (`schedule = "monthly 1 08:00"` for the 1st of each month) or make it
+by hand with `rmsend paper monthly`.
+
+- **About 4 hours in parts of about 45 minutes** (`minutes = 240`,
+  `sitting_minutes = 45`). An article never spans two sittings; one of most of a
+  sitting or longer is a sitting of its own, and the rest are shared out
+  evenly, with a source's articles in different sittings where possible.
+- The contents page lists the articles by part, with each part's reading time.
+  Each part opens on its own heading, and the device's table of contents
+  (from the toolbar) lists the parts and their articles, so you can jump to
+  the next part. Each part ends with *"End of part 2. Next: part 3, about 40
+  min."* The device reopens where you stopped.
+- What goes in: long reads passed on by other papers, the month's Hacker News
+  stories with 700+ points, and every source looking back the whole month
+  (`max_age_days = 31`); articles from 8 to 90 minutes (`min_minutes`,
+  `max_minutes`). Nothing already sent in another paper comes again.
+- Any edition can be split into sittings: set `sitting_minutes` on it.
 
 ### Saving articles for later: `rmsend queue`
 
@@ -446,8 +492,10 @@ rmsend schedule status    # what's scheduled, next times, last results, recent l
 rmsend schedule remove    # turn it off
 ```
 
-Schedule formats: `daily 06:00`, `weekdays 06:30`, `weekends 08:00`, or days
-separated by commas: `mon,thu 07:00`. Times are your computer's local time, 24-hour.
+Schedule formats: `daily 06:00`, `weekdays 06:30`, `weekends 08:00`, days
+separated by commas (`mon,thu 07:00`), or a day of the month (`monthly 1 08:00`;
+a day past a month's end means its last day, so `monthly 31` is always the
+last day). Times are your computer's local time, 24-hour.
 
 How it behaves:
 
@@ -618,9 +666,14 @@ keeps its shipped value.
 | `title` | the name, capitalised | shown on the paper and in its file name ("Tech Paper - 2026-12-27") |
 | `sources` | | source names, in the order they take turns |
 | `minutes` | `45` | reading time to fill |
-| `schedule` | none (only on request) | when to make it: `daily 06:00`, `weekdays 06:30`, `weekends 08:00`, `mon,thu 07:00` |
+| `schedule` | none (only on request) | when to make it: `daily 06:00`, `weekdays 06:30`, `weekends 08:00`, `mon,thu 07:00`, `monthly 1 08:00` |
 | `skip` | `[]` | title patterns to leave out, for every source of this edition |
 | `translate` | `"off"` | `off`, `en` or `bilingual` for non-English sources |
+| `max_minutes` | half of `minutes` | longest article to take; longer ones are passed on to a long-read edition, or skipped |
+| `min_minutes` | `0` | shortest article to take (for long-read editions) |
+| `sitting_minutes` | `0` (one part) | split the paper into parts of about this many minutes |
+| `long_reads` | `false` | take the articles other editions passed on as too long |
+| `max_age_days` | each source's own | look back this far in every source (the monthly uses 31) |
 
 `[paper.sources.NAME]`:
 
@@ -633,7 +686,9 @@ keeps its shipped value.
 | `max_age_days` | `2` | ignore articles older than this |
 | `limit` | `3` | most articles from this source in one paper |
 | `skip` | `[]` | title patterns to leave out (regular expressions, any case) |
+| `max_minutes` | the edition's | longest article to take from this source |
 | `min_points` | `250` | `hackernews` only: minimum points |
+| `days` | `1.5` | `hackernews` only: stories from this many days back (`hackernews-month` uses 31) |
 
 `skip` patterns are regular expressions matched anywhere in the title,
 ignoring case: `"deal"`, `"% off"`, `"best .* to buy"`.
@@ -668,6 +723,12 @@ title = "Weekend"
 sources = ["benedict-evans", "platformer", "one-useful-thing", "my-blog"]
 minutes = 60
 schedule = "sat 08:00"
+long_reads = true            # also takes long reads the dailies passed on
+
+# The shipped monthly, on the 1st, with some of your own sources.
+[paper.editions.monthly]
+schedule = "monthly 1 08:00"
+sources = ["hackernews-month", "quanta", "my-blog", "ieee-spectrum"]
 
 # A source of your own: any RSS or Atom feed.
 [paper.sources.my-blog]

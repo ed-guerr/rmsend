@@ -1,0 +1,21 @@
+# A long monthly paper, read over several sittings: the month's most-voted
+# Hacker News stories, long reads other papers passed on as too long for them,
+# and deep sources from the other packs. Nothing already sent in another paper
+# comes again. Give it a schedule in your config, e.g. schedule = "monthly 1 08:00".
+
+[edition]
+title = "Monthly"
+sources = ["hackernews-month", "quanta", "ieee-spectrum", "mit-tech-review", "rest-of-world"]
+minutes = 240             # about 4 hours...
+sitting_minutes = 45      # ...in parts of about 45 minutes
+max_minutes = 90          # long reads up to an hour and a half
+min_minutes = 8           # no short news items
+max_age_days = 31         # the whole month, in every source
+long_reads = true         # takes what the daily and weekend papers passed on
+
+[sources.hackernews-month]
+name = "Hacker News"
+kind = "hackernews"
+days = 31
+min_points = 700
+limit = 8

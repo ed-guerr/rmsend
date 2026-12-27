@@ -130,7 +130,7 @@ def _cat():
     return paper.load_catalog({
         "sources": {"one": {"url": "https://one/feed", "name": "One", "limit": 2},
                     "two": {"url": "https://two/feed", "name": "Two", "skip": ["deal"]}},
-        "editions": {"t": {"sources": ["one", "two"], "minutes": 10}}})
+        "editions": {"t": {"sources": ["one", "two"], "minutes": 10, "max_minutes": 20}}})
 
 
 def test_candidates_order_filters_and_queue(monkeypatch):
@@ -166,11 +166,130 @@ def test_choose_fills_the_time():
     order = [paper.Candidate(one, "q", "q", queued=True)] + \
             [paper.Candidate(one if k in "ad" else two, k, k) for k in "abcde"]
     fetch = lambda c: None if sizes[c.url] < paper.MIN_WORDS else _article(c, sizes[c.url])  # noqa: E731
-    got = paper.choose(order, 20, fetch, report=lambda m: None)  # 20 min = 4600 words
+    got, _ = paper.choose(order, 20, fetch, report=lambda m: None)  # 20 min = 4600 words
     # saved first (not counted in its source's limit); b too long for what's
     # left; c too short; then d and e fit (4300 of 4600 words)
     assert [a.candidate.url for a in got] == ["q", "a", "d", "e"]
     assert sum(a.words for a in got) <= 20 * paper.WPM * 1.15
+
+
+def test_length_limits_and_passing_on():
+    cat = _cat()
+    one = cat.sources["one"]
+    sizes = {"huge": 14000, "long": 6000, "ok": 1500, "tiny": 300}  # 61, 26, 7, 1 min
+    order = [paper.Candidate(one, k, k) for k in sizes]
+    one.limit = 10
+    fetch = lambda c: _article(c, sizes[c.url])  # noqa: E731
+    quiet = lambda m: None  # noqa: E731
+    # a 45-minute daily: the first article is no longer let through whatever
+    # its length; "long" is over the daily's longest (22) and passed on to a
+    # long-read edition taking up to 45; "huge" is too long even for that
+    picked, passed = paper.choose(order, 45, fetch, quiet, longest=22, pass_up_to=45)
+    assert [a.candidate.url for a in picked] == ["ok", "tiny"]
+    assert [a.candidate.url for a in passed] == ["long"]
+    # a long-read edition: no short pieces, nothing passed on from itself
+    picked, passed = paper.choose(order, 90, fetch, quiet, longest=45, shortest=5)
+    assert [a.candidate.url for a in picked] == ["long", "ok"] and passed == []
+    # a source's own max_minutes wins over the edition's
+    one.max_minutes = 5
+    picked, _ = paper.choose(order, 90, fetch, quiet, longest=45)
+    assert [a.candidate.url for a in picked] == ["tiny"]
+    # saved articles come whatever their length
+    saved = [paper.Candidate(one, "huge", "huge", queued=True)]
+    picked, _ = paper.choose(saved, 10, fetch, quiet, longest=5)
+    assert [a.candidate.url for a in picked] == ["huge"]
+
+
+def test_edition_longest_defaults_to_half():
+    cat = paper.load_catalog({"editions": {"x": {"sources": ["quanta"], "minutes": 90},
+                                           "y": {"sources": ["quanta"], "max_minutes": 30}}})
+    assert cat.editions["x"].longest == 45 and cat.editions["y"].longest == 30
+
+
+def test_passed_on_articles_wait_for_a_long_read_edition(monkeypatch):
+    cat = paper.load_catalog({
+        "sources": {"one": {"url": "https://one/feed", "name": "One"}},
+        "editions": {"daily": {"sources": ["one"], "minutes": 20},
+                     "longreads": {"sources": ["one"], "minutes": 120, "long_reads": True}}})
+    # up to the longest any long-read edition takes: here the shipped monthly's 90
+    assert paper.pass_up_to(cat.editions["daily"], cat) == 90
+    assert paper.pass_up_to(cat.editions["longreads"], cat) == 90
+    src = cat.sources["one"]
+    long_one = paper.Candidate(src, "A long read", "https://one/long")
+    paper.mark_sent([], cat.editions["daily"], [_article(long_one, 7000)])
+    state = paper.load_state()
+    assert state["waiting"][0]["url"] == "https://one/long"
+    feed = [paper.Candidate(src, "A long read", "https://one/long", NOW),
+            paper.Candidate(src, "Fresh news story about something else", "https://one/new", NOW)]
+    monkeypatch.setattr(paper, "fetch_source", lambda s, session, now: list(feed))
+    daily = paper.candidates(cat.editions["daily"], cat, None, state, NOW, report=lambda m: None)
+    assert [c.url for c in daily] == ["https://one/new"]  # not offered again to the daily
+    longreads = paper.candidates(cat.editions["longreads"], cat, None, state, NOW,
+                                 report=lambda m: None)
+    assert longreads[0].url == "https://one/long" and longreads[0].waiting
+    paper.mark_sent([_article(longreads[0], 7000)], cat.editions["longreads"])
+    assert paper.load_state()["waiting"] == []
+
+
+def test_sittings_are_even_and_mix_sources():
+    a, b, c = (paper.Source(x, x.upper()) for x in "abc")
+    sizes = [(a, 30), (a, 25), (b, 20), (b, 15), (c, 40), (c, 10), (a, 20), (b, 20)]  # 180 min
+    arts = [_article(paper.Candidate(s, f"t{i}", f"u{i}"), m * paper.WPM)
+            for i, (s, m) in enumerate(sizes)]
+    parts = paper.split_sittings(arts, 45)
+    assert len(parts) == 4
+    loads = [sum(x.minutes for x in p) for p in parts]
+    assert max(loads) - min(loads) <= 20
+    assert sorted(x.candidate.url for p in parts for x in p) == sorted(x.candidate.url for x in arts)
+    for p in parts:  # paper order kept within a sitting
+        idx = [arts.index(x) for x in p]
+        assert idx == sorted(idx)
+    assert sum(len({x.candidate.source.id for x in p}) == len(p) for p in parts) >= 3
+
+
+def test_bundle_in_parts():
+    src = paper.Source("s", "S")
+    arts = [_article(paper.Candidate(src, f"Story {i}", f"u{i}"), 40 * paper.WPM) for i in range(3)]
+    md = paper.bundle_markdown(arts, sitting=45)
+    assert "3 sittings of about 45 minutes" in md
+    assert "**[Part 1 · about 40 min](#p1)**" in md
+    assert "# Part 2 · about 40 min {#p2}" in md and "## Story 1 {#a2}" in md
+    assert "*End of part 1. Next: part 2, about 40 min.*" in md
+    assert md.rstrip().endswith("*End of part 3. That's the whole paper.*")
+    assert "# Part" not in paper.bundle_markdown(arts)  # no sittings: as before
+
+
+def test_monthly_schedule():
+    jan2 = dt.datetime(2027, 1, 2, 9, 0, tzinfo=UTC)
+    assert paper.last_slot("monthly 1 08:00", jan2) == dt.datetime(2027, 1, 1, 8, 0, tzinfo=UTC)
+    assert paper.next_slot("monthly 1 08:00", jan2) == dt.datetime(2027, 2, 1, 8, 0, tzinfo=UTC)
+    assert paper.next_slot("monthly 31 08:00", jan2.replace(month=2)).day == 28  # short month
+    e = paper.Edition("monthly", schedule="monthly 1 08:00")
+    made_dec = {"scheduled": {"monthly": "2026-12-01T08:10:00+00:00"}}
+    assert paper.is_due(e, made_dec, jan2)
+    assert not paper.is_due(e, {"scheduled": {"monthly": "2027-01-01T08:05:00+00:00"}}, jan2)
+    with pytest.raises(ValueError, match="no day"):
+        paper.parse_schedule("monthly 32 08:00")
+
+
+def test_long_articles_are_sittings_of_their_own():
+    a, b = paper.Source("a", "A"), paper.Source("b", "B")
+    sizes = [(a, 61), (b, 33), (a, 9), (b, 21), (a, 15), (b, 12), (a, 13), (b, 9), (a, 76)]
+    arts = [_article(paper.Candidate(s, f"t{i}", f"u{i}"), m * paper.WPM)
+            for i, (s, m) in enumerate(sizes)]
+    loads = [sum(x.minutes for x in p) for p in paper.split_sittings(arts, 45)]
+    assert 61 in loads and 76 in loads                   # each its own sitting
+    rest = sorted(loads)[:-2]
+    assert len(rest) == 3 and max(rest) - min(rest) <= 15  # the rest about even
+
+
+def test_tidy_body_cuts_newsletter_furniture():
+    body = ("Free text here.\n\n#### This post is for paid subscribers\n\nSubscribe\n\n"
+            "### Discussion about this post\n\nComments")
+    out = paper.tidy_body(body, "T")
+    assert out.startswith("Free text here.") and "Comments" not in out and "Subscribe" not in out
+    assert out.endswith("the free part ends here.*")
+    assert paper.tidy_body("Text.\n\n### Discussion about this video\n\nx", "T") == "Text."
 
 
 def test_tidy_body_drops_repeats():
@@ -228,8 +347,9 @@ def fake_feed(monkeypatch):
 def test_make_builds_bundle_and_manifest(fake_feed, tmp_path):
     from rmsend import config
     cfg = config.load()
-    out, arts = paper.make(fake_feed.editions["t"], fake_feed, cfg, tmp_path / "w",
-                           minutes=60, now=NOW, report=lambda m: None)
+    made = paper.make(fake_feed.editions["t"], fake_feed, cfg, tmp_path / "w",
+                      minutes=60, now=NOW, report=lambda m: None)
+    out, arts = made.pdf, made.articles
     assert out.name == "T Paper - 2026-12-26.pdf" and len(arts) == 2
     doc = pymupdf.open(out)
     assert doc.metadata["subject"] == "rmsend-paper:T Paper - 2026-12-26"
