@@ -1,353 +1,49 @@
 # rmsend
 
-Send web articles, Markdown notes, PDFs and a daily paper of news to a
-reMarkable Paper Pro Move (or Paper Pro), and bring highlights and handwriting
-back into an Obsidian vault.
+Send web articles, Markdown notes, PDFs and a daily news paper to a reMarkable
+Paper Pro Move (or Paper Pro), sized to fill its screen, and bring your
+highlights and handwriting back into an Obsidian vault.
 
-## Quick start
+Everything runs on your Mac. rmsend only ever **adds** documents to your
+device: it never deletes, moves or overwrites anything there.
 
-1. Install the tools. See [Installing](#installing): pandoc, Typst, Go, rmapi, then rmsend itself.
-2. Run `rmsend doctor`. pandoc, typst and rmapi should all say `ok`.
-3. Pair with the reMarkable cloud: `rmsend setup` (see [Uploading](#uploading)).
-4. Send something: `rmsend https://example.com/some-article`. It appears in
-   `/Inbox` on the Move after the next sync.
-5. Optional: change the defaults in `~/.config/rmsend/config.toml` (see [Settings](#settings)).
+## What it's for
 
-Installed in editable mode (as below), code changes take effect right away.
-New dependencies don't: if `rmsend` fails with `ModuleNotFoundError` after an
-update, run `uv tool install --editable . --reinstall` in the clone.
+| You want to… | Command | Section |
+|---|---|---|
+| read a web article on the Move, without ads or menus | `rmsend <url>` | [Web articles](#web-articles) |
+| read or mark up one of your Markdown/Obsidian notes | `rmsend note.md` | [Markdown notes](#markdown-notes) |
+| read a two-column research paper at a readable size | `rmsend paper.pdf --reflow` | [Two-column papers](#two-column-papers---reflow) |
+| read a book or technical PDF at print size | `rmsend book.pdf --sideways` | [Books](#books-and-one-column-pdfs---sideways) |
+| make faint text and washed-out colours stand out | automatic (`ink`) | [Text contrast](#text-contrast---ink) |
+| get a morning bundle of tech or world news | `rmsend paper` | [Daily paper](#daily-paper-rmsend-paper) |
+| get your highlights and handwriting into your notes | `rmsend pull` | [Bringing notes back](#bringing-notes-back-rmsend-pull) |
 
-## Usage
+## Contents
 
-```
-rmsend https://example.com/post          # article → Move-sized PDF → cloud /Inbox
-rmsend https://example.com/post --epub   # reflowable EPUB instead
-rmsend paper.pdf                         # trim white margins, then upload
-rmsend paper.pdf --reflow                # two-column paper → one column
-rmsend book.pdf --sideways               # one-column PDF → wide strips, read sideways
-rmsend book.pdf --ink vivid              # bold text + stronger colours, bolder figures
-rmsend "My note.md"                      # Obsidian/Markdown note → PDF
-rmsend URL --usb                         # over the USB cable, no cloud
-rmsend URL --device pro                  # size for the 11.8" Paper Pro instead
-rmsend URL --no-upload                   # just make the file
-rmsend doctor                            # check the setup
-rmsend pull                              # highlights + handwriting → vault
-rmsend paper                             # today's tech news as one PDF → /Daily
-rmsend paper world                       # another edition (tech, world, india, mexico)
-rmsend queue URL                         # save an article for the next paper
-rmsend schedule install                  # make papers on time (macOS)
-```
+- [Getting started](#getting-started)
+- [How rmsend works](#how-rmsend-works)
+- [Sending things: `rmsend URL|FILE`](#sending-things-rmsend-urlfile)
+- [Daily paper: `rmsend paper`](#daily-paper-rmsend-paper)
+- [Bringing notes back: `rmsend pull`](#bringing-notes-back-rmsend-pull)
+- [Configuration](#configuration)
+- [Command reference](#command-reference)
+- [Files and folders](#files-and-folders)
+- [Devices](#devices)
+- [Safety and privacy](#safety-and-privacy)
+- [Troubleshooting](#troubleshooting)
+- [Known limits](#known-limits)
+- [Development](#development)
+- [Roadmap](#roadmap)
 
-Several inputs can go in one command. Each clipped article is also saved as
-Markdown (with its images) in the notes folder from the config.
+---
 
-## What happens
+## Getting started
 
-| Input | Steps |
-|---|---|
-| URL | fetch → extract the article (`webclip.py`) → save the `.md` note and images → pandoc → Typst → PDF at 91.8 × 163.2 mm (the Move's screen) |
-| `.md` | front matter → title block; Obsidian `[[links]]`, `![[embeds]]`, callouts and `%%comments%%` translated → PDF |
-| `.pdf` | crop margins (default); `--reflow` two-column papers into screen-shaped single-column pages (single-column PDFs given `--reflow` are cropped instead); or `--sideways` for wide strips (see below) |
-| `.epub` | uploaded as is |
+### 1. Install the tools
 
-Generated files are kept in `~/Documents/rmsend/`. Sending the same thing
-again replaces the local copy, and gets a "Title (2)" name on the device
-(rmsend never replaces documents on the device).
-
-## Books and other one-column PDFs (`--sideways`)
-
-A letter or A4 page shown whole on the Move shrinks to about 45%, so 11 pt text
-looks like 5 pt. Held sideways, the Move is 163 mm wide, about the width of a
-printed text column. `--sideways` cuts each page into strips at the gaps between
-lines and stacks them onto wide pages, so text shows at about its printed size.
-On the Move, the wide pages turn with the device (tested). `--turned` stores
-the strips as upright pages turned a quarter instead, for readers that don't.
-
-Nothing is re-typeset: each strip is a copy of part of the original page, with
-sharp, highlightable text. What matters is where it cuts:
-
-- only through blank pixel rows (shaded boxes and a box's side borders are fine);
-- code listings and callout boxes are cut between their lines, each piece as
-  wide as the box so its border stays whole;
-- a table that fits on a screen stays whole; a longer one splits only between
-  rows (found from wider row gaps, or from where the first column starts a new
-  cell), and its header stays with its first row;
-- a caption stays with its figure or table, and a heading with the text after it;
-- a figure taller than the screen is shrunk to fit (pinch to zoom).
-
-Then the output is checked against the original, page by page: every word must
-land in exactly one strip, and the strips must carry the same ink as the page
-(a missing image or clipped drawing shows up here). A page that fails goes out
-cropped instead, with a note. `--reflow` uses the same rules and checks;
-`--no-check` skips the checks. Checking takes about a minute for a 600-page book.
-
-## Text contrast (`--ink`)
-
-The Move's colour screen shows colours pastel and greys pale, so small grey or
-coloured text looks washed out, and thin fonts (LaTeX's Latin Modern) look
-faint. PDFs are rewritten so text stands out, and stays real text (sharp,
-searchable, highlightable):
-
-| `ink` | What it does |
-|---|---|
-| `normal` | leaves the PDF's colours as they are |
-| `dark` | grey and near-black text → black; coloured text darker and more saturated. Only text: photos, shading, title bars and light text on dark bars are left alone |
-| `bold` | `dark`, plus a hairline outline around each letter in its own colour (2.5% of the font size), which thickens thin fonts |
-| `vivid` (default) | `bold`, plus stronger colours and bolder figures (below) |
-
-`vivid` also changes what's drawn and pictured:
-
-- **Drawn shapes** (title bars, box borders, chart lines): colours more
-  saturated; pale tints keep their lightness, so text on them stays readable;
-  grey lines darker; grey and white fills left alone.
-- **Pictures**: in books, figures are usually pictures, so the text and lines
-  in them are pixels the letter outline can't reach. Each picture gets more
-  saturated colours and a little more contrast. In diagrams, charts and
-  screenshots (mostly flat areas, mostly white or few colours) dark lines and
-  letters are thickened too: each pixel takes the darkest colour near it,
-  within 0.2 pt on the page or 20% of the picture's typical stroke width,
-  whichever is less, so small screenshot text doesn't clog. Photos only get
-  the colour change. CMYK pictures are decoded through MuPDF's colour
-  management (as the page is drawn) and come back as RGB. Spot-colour,
-  black-and-white (fax), masked, colour-keyed, 16-bit, JPEG 2000 and CMYK JPEG
-  pictures are left alone. Light text on dark bars inside a diagram gets a
-  little thinner.
-
-Set it in the config (`ink = "vivid"`) or per send (`--ink vivid`). Darkening,
-colours and pictures happen before the layout, so the checks compare against
-the changed page; the letter outline is added to the finished file. Web
-articles use a template whose greys are already dark; `bold` and `vivid`
-thicken their letters (and `vivid` their pictures) too. This uses
-[pikepdf](https://pikepdf.readthedocs.io) to read and rewrite page drawing
-instructions and pictures safely.
-
-## Daily paper (`rmsend paper`)
-
-A bundle of the day's articles from news feeds, as one PDF in `/Daily`: a
-contents page whose entries jump to each article, then the articles, each on
-a new page with its source, author, date, reading time and link (and, for
-Hacker News, the points and a link to the discussion).
-
-```
-rmsend paper                    # the default edition (tech)
-rmsend paper world              # another edition
-rmsend paper tech+mexico        # two editions in one bundle
-rmsend paper india --minutes 20 # a shorter one
-rmsend paper mexico --translate en   # Spanish articles in English (local model)
-rmsend paper --list             # editions and sources
-rmsend queue URL [URL...]       # save articles for the next paper (--list, --clear)
-```
-
-How articles are picked:
-
-- Your saved articles (`rmsend queue`) come first.
-- Then each source in turn, best first: newest for news sites, most points for
-  Hacker News (stories with at least `min_points` in the last day and a half;
-  text-only posts such as Ask HN are left out).
-- Articles fill the edition's reading time (at 230 words a minute). One that
-  would run well over the time left is passed over for a shorter one; each
-  source gives at most `limit` articles (3).
-- Articles already sent never come again, the same story from two sources comes
-  once, and titles matching a `skip` pattern (deals, gift guides...) are left
-  out. Pages that convert to under 200 words (teasers, paywalls) are skipped.
-- Photos are shrunk to the screen's width, and the bundle gets the `ink` of
-  the config like any PDF.
-
-**Editions and sources.** Four editions ship in `src/rmsend/sources/`:
-`tech` (the default), `world`, `india` and `mexico`, each with a pack of
-sources whose feeds were checked to load and convert cleanly (`rmsend paper
---list` shows the spare ones too, such as Lobsters, Stratechery or Import AI).
-Change or add to them in the config:
-
-```toml
-[paper]
-folder = "/Daily"            # device folder for bundles
-default = "tech"             # what plain `rmsend paper` makes
-
-[paper.editions.tech]        # change a shipped edition: only what you set changes
-schedule = "daily 06:00"
-sources = ["hackernews", "simon-willison", "quanta", "interconnects"]
-
-[paper.editions.weekend]     # an edition of your own
-title = "Weekend"
-sources = ["benedict-evans", "platformer", "one-useful-thing"]
-minutes = 60
-schedule = "sat 08:00"
-
-[paper.editions.mexico]
-translate = "bilingual"      # off (default) | en | bilingual
-skip = ["fútbol"]
-
-[paper.sources.my-blog]      # a source of your own (any RSS or Atom feed)
-name = "A blog I like"
-url = "https://example.com/feed.xml"
-max_age_days = 7             # default 2
-limit = 2                    # most articles per bundle (default 3)
-# language = "es"            # translated when the edition asks
-```
-
-Source settings: `name`, `url`, `kind` (`rss`, or `hackernews` with
-`min_points`), `language`, `max_age_days`, `limit`, `skip` (title patterns).
-Edition settings: `title`, `sources`, `minutes`, `schedule`, `skip`,
-`translate`.
-
-**Translation.** `translate = "en"` (or `--translate en`) turns non-English
-articles into English with the local model from the config (`ocr_url`, the
-one that reads handwriting); `"bilingual"` keeps each paragraph and puts its
-English under it as a quote, and the English title under the original. It runs
-on your Mac, about a minute per article. If the model isn't running, the
-articles come in their own language with a note saying so. The default is
-`off`: articles stay in their language.
-
-**Schedule.** Set when each edition comes in the config (`schedule =
-"daily 06:00"`, `"weekdays 06:30"`, `"weekends 08:00"`, `"mon,thu 07:00"`),
-then:
-
-```
-rmsend schedule install   # a launchd job (~/Library/LaunchAgents/com.rmsend.paper.plist)
-rmsend schedule status    # next times, last results, the end of the log
-rmsend schedule remove
-```
-
-The job runs `rmsend paper --due` every half hour, at login and after the Mac
-wakes, and makes only the editions whose time has passed since they were last
-made. Changing a time needs no reinstall. A Mac asleep at 6:00 makes the paper
-when it wakes; several missed days make one paper, not several; a failed run
-(offline, say) is tried again at the next check. A Mac that is shut down makes
-nothing: nothing runs in the cloud, which keeps your reMarkable login on your
-Mac. The job doesn't see your shell's environment (`~/.zshrc`), so if the local
-model needs `LM_API_TOKEN`, scheduled translation won't have it; run those
-editions by hand, or use a server without a token. Output goes to
-`~/.local/state/rmsend/paper.log`.
-
-**Highlights.** `rmsend pull` files a paper's highlights under each article:
-an article you marked gets its own note in `markdown_dir` (tagged
-`daily-paper`, made from the copy kept when the paper was built, pictures
-included), with only its pages. Articles you didn't mark leave no note. Copies
-are kept for 90 days, in `~/.local/state/rmsend/papers/`, with the list of
-links already sent.
-
-## Pulling annotations back (`rmsend pull`)
-
-```
-rmsend pull                  # everything that changed since the last pull
-rmsend pull "Things we"      # only documents whose path contains this
-rmsend pull --dry-run        # list what would be pulled
-rmsend pull --all            # re-pull everything
-rmsend pull --no-ocr         # skip handwriting recognition
-```
-
-- **Annotated articles, PDFs and EPUBs** update their note. That's the note
-  rmsend saved when the article was sent (matched by the source URL stored in
-  the PDF, or by `remarkable_id` after the first pull). Documents with no note
-  get a new one in `markdown_dir`. Each annotated page gets:
-  - its highlights as quotes (exact text, joined across lines; freehand
-    highlighter strokes are matched to the words under them);
-  - margin notes, read by your local vision model;
-  - a picture of the page with your ink on it, saved in `attachments/`.
-- **Highlights are also marked in the note's own text** with
-  `<mark class="rmsend">…</mark>`, which Obsidian shows as a highlight. This
-  works for notes rmsend saved when sending, since they're the PDF's source.
-  Matching ignores quotes, dashes, line-end hyphens and Markdown formatting;
-  repeated phrases are placed by page position; highlights shorter than 8
-  letters or that can't be found are left as quotes only. Marks never go in
-  code, math, links' addresses, front matter or rmsend's section, and each pull
-  redraws them, so erasing a highlight on the Move unmarks it. Your own
-  `==highlights==` are never touched.
-- **Colours match the device.** Yellow highlights use Obsidian's own highlight
-  colour; other colours become `<mark class="rmsend" style="background: …">`.
-  The page images use the same colours. The Move stores highlight colours only
-  as a number, so the table in `rmdoc.py` (`HIGHLIGHT_HEX`) maps each code to a
-  colour: 3 yellow, 4 green, 5 pink, 14 blue, 15 orange, 16 gray (calibrated
-  on a Move). Unknown codes show as yellow until they're added.
-- **Handwritten notebooks** become one note each in `notebooks_dir`,
-  page by page: the transcription, page tags as
-  `#tags`, and a picture of each page.
-- Apart from those `<mark class="rmsend">` tags, rmsend writes only between
-  `<!-- rmsend:start -->` and `<!-- rmsend:end -->`, and replaces that block on
-  each pull. Anything you add outside it is kept.
-- Read-only on the device: `pull` only uses rmapi's `find`, `ls` and `get`.
-- Handwriting results are cached by page, so unchanged pages aren't re-read.
-  If the vision model is offline, notes say *(handwriting not transcribed)*
-  and the document is retried on the next pull.
-- State lives in `~/.local/state/rmsend/pull.json`.
-
-### The local vision model
-
-Handwriting is read by any OpenAI-compatible server on this Mac. Nothing is
-sent anywhere else. Set `ocr_url` / `ocr_model` in the config.
-
-- **LM Studio** (default, `http://127.0.0.1:1234/v1`): load a vision model
-  (Qwen4-35B-A3B or Gemma 4 12B). If the server requires an API token, put it
-  in the environment variable named by `ocr_api_key_env` (default
-  `LM_API_TOKEN`), e.g. in `~/.zshrc`.
-- **llama-server**, with no token needed:
-  ```
-  M=~/.lmstudio/models/lmstudio-community/gemma-4-12B-it-QAT-GGUF
-  llama-server -m $M/gemma-4-12B-it-QAT-Q4_0.gguf --mmproj $M/mmproj-gemma-4-12B-it-QAT-BF16.gguf \
-    --host 127.0.0.1 --port 8080 -c 8192 -ngl 99
-  ```
-  then set `ocr_url = "http://127.0.0.1:8080/v1"`. Homebrew llama.cpp 1.1.0 can't
-  load Qwen4 models yet ("unknown pre-tokenizer"). Use Gemma there, or LM Studio for Qwen4.
-
-Tested 2026-12-25 with Gemma 4 12B: "Hello / good morning" in 8 s, a margin
-"Crazy!" in 6 s, both correct.
-
-## Devices
-
-| `device` | Screen | Page | Text |
-|---|---|---|---|
-| `move` (default) | Paper Pro Move, 7.3", 1696 × 954 at 264 ppi | 91.8 × 163.2 mm | 10 pt |
-| `pro` | Paper Pro, 11.8", 2160 × 1620 at 229 ppi | 179.7 × 239.6 mm | 11 pt |
-
-One page fills the screen, so text shows at its printed size. `--reflow` also
-uses the device's shape. On the Paper Pro a reflowed column shows text about
-twice its printed size, so plain cropping is often easier to read there.
-
-## Settings
-
-`~/.config/rmsend/config.toml` is written with comments on first run:
-
-```toml
-upload = "cloud"          # cloud | usb | none
-device = "move"           # move (Paper Pro Move, 7.3") | pro (Paper Pro, 11.8")
-folder = "/Inbox"         # device folder for cloud uploads
-format = "pdf"            # pdf | epub, for articles and notes
-notes_margin = false      # wide right margin for handwriting
-markdown_dir = "~/Documents/rmsend/articles"   # e.g. a folder in your vault
-output_dir = "~/Documents/rmsend"
-notebooks_dir = "~/Documents/rmsend/notebooks"  # pull: notebooks
-ocr_url = "http://127.0.0.1:1234/v1"   # pull: local vision model
-ocr_model = ""                          # "" = whatever the server has loaded
-ocr_api_key_env = "LM_API_TOKEN"        # env var holding the server's token
-```
-
-## Uploading
-
-**Cloud (default)** uses [rmapi](https://github.com/ddvk/rmapi) (the
-maintained ddvk fork), which talks only to reMarkable's own servers. Pair once:
-
-```
-rmsend setup
-```
-
-Get the one-time code from https://my.remarkable.com/device/browser/connect,
-paste it, then type `exit` at the `[/]>` prompt. The login token is saved at
-`~/Library/Application Support/rmapi/rmapi.conf`. rmsend keeps that file
-readable only by you (mode 600). **Anyone with that file can read and delete
-everything in your reMarkable cloud.** Never copy it into a repo. If it leaks,
-remove the device at my.remarkable.com and the token stops working.
-
-rmsend only ever adds documents: it runs `rmapi mkdir` and `rmapi put`, and
-never `rm`, `mv`, `put --force` or `put --content-only`
-(`tests/test_cli_upload.py` checks this).
-
-**USB** needs the Move plugged in and unlocked, with *Settings → Storage → USB
-web interface* turned on. Files go to `http://10.11.99.1/upload` and land in the
-folder the web interface last had open, usually *My files*. Nothing touches
-the internet.
-
-## Installing
+You need macOS, [Homebrew](https://brew.sh), [uv](https://docs.astral.sh/uv/)
+and these tools:
 
 ```
 brew install pandoc typst go
@@ -355,24 +51,708 @@ git clone <this repository> rmsend && cd rmsend
 uv tool install --editable .
 ```
 
-### Installing rmapi
+- **pandoc** and **Typst** turn articles and notes into PDFs.
+- **Go** is needed only to build rmapi, below.
+- `uv tool install --editable .` puts the `rmsend` command on your PATH. Code
+  changes take effect right away. New dependencies don't: after an update that
+  adds one, run `uv tool install --editable . --reinstall`.
 
-There's no Homebrew formula, so build the pinned release from source:
+### 2. Install rmapi (for cloud uploads)
+
+[rmapi](https://github.com/ddvk/rmapi) talks to the reMarkable cloud. There's
+no Homebrew formula, so build the pinned, reviewed release:
 
 ```
-git clone https://github.com/ddvk/rmapi.git vendor/rmapi   # in the rmsend clone
+git clone https://github.com/ddvk/rmapi.git vendor/rmapi   # inside the rmsend clone
 cd vendor/rmapi && git checkout v0.0.35
 go build -trimpath -ldflags "-s -w" -o ~/.local/bin/rmapi .
 ```
 
-v0.0.35 was reviewed on 2026-12-25. Its hard-coded hosts are all reMarkable's
-(`internal.cloud.remarkable.com`, `webapp-prod.cloud.remarkable.engineering`,
-`document-storage-production-dot-remarkable-production.appspot.com`, see
-`config/url.go`). File contents go to signed upload links that reMarkable's
-server hands out, which point at reMarkable's cloud storage provider. The
-`RMAPI_HOST` / `RMAPI_AUTH` / `RMAPI_DOC` environment variables redirect it
-(meant for self-hosted servers), so leave them unset. Review again before moving
-to a newer tag.
+(See [Safety and privacy](#safety-and-privacy) for what was reviewed.) You can
+skip this if you only ever upload over USB.
+
+### 3. Check the setup
+
+```
+rmsend doctor
+```
+
+pandoc, typst and rmapi should say `ok`. It also reports whether you're paired
+with the cloud, whether the device is reachable over USB, and whether a local
+vision model is running (only needed by `rmsend pull`).
+
+### 4. Pair with the reMarkable cloud (once)
+
+```
+rmsend setup
+```
+
+Get a one-time code at https://my.remarkable.com/device/browser/connect,
+paste it, then type `exit` at the `[/]>` prompt.
+
+### 5. Send something
+
+```
+rmsend https://example.com/some-article
+```
+
+It appears in `/Inbox` on the Move after its next sync.
+
+### 6. Optional: change the defaults
+
+The first run writes a commented settings file at
+`~/.config/rmsend/config.toml`. See [Configuration](#configuration).
+
+---
+
+## How rmsend works
+
+```
+URL / .md / .pdf / .epub ──► a PDF (or EPUB) sized for your device ──► cloud, USB, or just a file
+                                    │
+                                    └─► articles are also saved as Markdown in your vault
+
+device ──► rmsend pull ──► highlights, margin notes and notebooks in your vault
+```
+
+- **Settings come from three places**, in this order: a command-line flag wins
+  over the config file, which wins over rmsend's built-in default. For example
+  `--ink dark` overrides `ink = "vivid"` in the config for that one send.
+- **Every file rmsend makes is kept** in `output_dir` (`~/Documents/rmsend`).
+  Sending the same thing again replaces that local copy.
+- **On the device nothing is replaced.** If a document with the same name is
+  already in the folder, the new one arrives as "Title (2)".
+- **Several inputs can go in one command:** `rmsend url1 url2 book.pdf`.
+
+---
+
+## Sending things: `rmsend URL|FILE`
+
+`rmsend` decides what to do from what you give it:
+
+| Input | What happens |
+|---|---|
+| a web address | the article is extracted, saved as a Markdown note with its images, and turned into a PDF |
+| `.md` / `.markdown` | the note is turned into a PDF |
+| `.pdf` | margins cropped (default), or `--reflow` / `--sideways` |
+| `.epub` | uploaded as it is |
+
+### Web articles
+
+```
+rmsend https://example.com/post
+rmsend https://example.com/post --epub        # reflowable EPUB instead of a PDF
+rmsend https://example.com/post -t ai -t read-later   # extra tags on the saved note
+```
+
+1. rmsend fetches the page and finds the article in it (menus, ads and
+   sidebars are dropped; images, tables, code and maths are kept).
+2. It saves the article as a Markdown note in `markdown_dir` (point that at a
+   folder in your vault), with its images in `attachments/`. The note's front
+   matter records the title, source URL, authors and dates. Sending the same
+   URL again updates that note; a different article with the same title gets
+   "Title (2).md".
+3. It renders a PDF whose page is exactly the size of your device's screen, so
+   text appears at its printed size (10 pt on the Move). The bottom 13 mm stay
+   empty, because the Move draws "page x of y" there.
+
+Options that only matter for articles:
+
+| Flag | What it does |
+|---|---|
+| `--epub` / `--pdf` | make an EPUB or a PDF (default: `format` in the config, `pdf`) |
+| `--no-save-md` | don't save the Markdown note, just send the PDF |
+| `-t`, `--tag TAG` | add a tag to the saved note; repeat for more |
+| `--full-page` | convert the whole page, not only the detected article (for pages where detection misses content) |
+| `--notes-margin` / `--no-notes-margin` | a wide right margin for handwriting (default: `notes_margin`) |
+
+### Markdown notes
+
+```
+rmsend "My note.md"
+```
+
+Front matter becomes a title block (title, authors, source, date). Obsidian
+syntax is translated: `[[links]]` become plain text, `![[image.png]]` embeds
+become the image (found anywhere in the vault), embedded notes become an
+"[embedded: name]" placeholder, callouts become quotes with their label in
+bold, and `%%comments%%` are dropped. `--epub` and `--notes-margin` work here
+too. (Notes you send aren't saved again; they're already yours.)
+
+### PDFs
+
+A letter or A4 page shown whole on the Move shrinks to about 45%, so 11 pt
+text looks like 5 pt. rmsend has three ways to deal with that:
+
+| Command | Best for | What happens |
+|---|---|---|
+| `rmsend file.pdf` | most PDFs | white margins cropped |
+| `rmsend paper.pdf --reflow` | two-column research papers | rearranged into one screen-shaped column |
+| `rmsend book.pdf --sideways` | books, reports, one-column technical PDFs | cut into wide strips, read with the device turned sideways |
+
+In every case text stays real text: sharp, searchable and highlightable.
+Nothing is re-typeset; each piece is a copy of part of the original page.
+
+#### Two-column papers (`--reflow`)
+
+rmsend finds the gap between the columns and stacks the columns into one,
+keeping full-width parts (title, abstract, wide figures) in reading order and
+cutting only between lines. A PDF that isn't two-column is cropped instead.
+Full-width parts are scaled down to the column width (pinch to zoom). On the
+11.8" Paper Pro a reflowed column shows text at about twice its printed size,
+so plain cropping is often easier there.
+
+#### Books and one-column PDFs (`--sideways`)
+
+Held sideways, the Move is 163 mm wide: about the width of a printed text
+column. `--sideways` cuts each page into strips at the gaps between lines and
+stacks them onto wide pages, so text shows at about its printed size. On the
+Move the wide pages turn with the device. (`--turned` stores them as upright
+pages turned a quarter, for readers that don't rotate wide pages.)
+
+Where it cuts:
+
+- only through blank rows of pixels (shaded boxes and a box's side borders are fine);
+- code listings and callout boxes between their lines, each piece as wide as
+  the box so its border stays whole;
+- a table that fits on a screen stays whole; a longer one splits only between
+  rows, and its header stays with its first row;
+- a caption stays with its figure or table, and a heading with the text after it;
+- a figure taller than the screen is shrunk to fit (pinch to zoom).
+
+**Every page is checked** against the original: every word must land in
+exactly one strip, and the strips must carry the same amount of ink as the
+page (a missing image or clipped drawing shows up here). A page that fails is
+sent cropped instead, and rmsend tells you which. `--reflow` uses the same
+rules and checks. Checking takes about a minute for a 600-page book;
+`--no-check` skips it.
+
+Options that only matter for PDFs:
+
+| Flag | What it does |
+|---|---|
+| `--reflow` | two-column paper → one column |
+| `--sideways` | one-column PDF → wide strips |
+| `--turned` | with `--sideways`: upright pages turned a quarter instead of wide pages |
+| `--no-check` | skip comparing `--reflow` / `--sideways` output with the original |
+| `--no-crop` | don't crop margins. Contrast (`ink`) still applies; with `--ink normal` too, the original file is sent untouched |
+
+### Text contrast (`--ink`)
+
+The Move's colour screen shows colours pastel and greys pale, so small grey or
+coloured text looks washed out and thin fonts look faint. rmsend rewrites
+every PDF it sends so the page stands out:
+
+| `ink` | What it does |
+|---|---|
+| `normal` | leaves colours as they are |
+| `dark` | grey and near-black text → black; coloured text darker and more saturated (text only) |
+| `bold` | `dark`, plus a hairline outline around each letter in its own colour (2.5% of the font size), which thickens thin fonts |
+| `vivid` (default) | `bold`, plus stronger colours in drawn shapes and pictures, and bolder lines and text in diagrams |
+
+What `vivid` adds:
+
+- **Drawn shapes** (title bars, box borders, chart lines): colours more
+  saturated; pale backgrounds keep their lightness so text on them stays
+  readable; grey lines darker.
+- **Pictures:** figures in books are usually pictures, so the text in them is
+  pixels the letter outline can't reach. Pictures get stronger colours and a
+  little more contrast. In diagrams, charts and screenshots, dark lines and
+  letters are also thickened slightly (by at most 0.2 pt, or 20% of the
+  picture's own line width, so small screenshot text doesn't clog). Photos
+  only get the colour change. A few unusual picture types (spot colour,
+  black-and-white fax, masked) are left alone, and light text on a dark bar
+  inside a diagram gets slightly thinner.
+
+Set it once in the config (`ink = "bold"`) or per send (`--ink bold`).
+Articles and notes use a template whose greys are already dark; `bold` and
+`vivid` thicken their letters (and `vivid` their pictures) too.
+
+### Where it goes: cloud, USB or just a file
+
+| Flag | Setting | What happens |
+|---|---|---|
+| `--cloud` | `upload = "cloud"` (default) | uploaded through the reMarkable cloud into `folder` (default `/Inbox`); appears after the device syncs |
+| `--usb` | `upload = "usb"` | sent over the USB cable; no internet involved |
+| `--no-upload` | `upload = "none"` | only the file is made, in `output_dir` |
+| `-f`, `--folder FOLDER` | `folder = "/Inbox"` | device folder for cloud uploads; created if missing |
+| `-d`, `--device move\|pro` | `device = "move"` | which screen to size pages for (see [Devices](#devices)) |
+
+**USB** needs the device plugged in and unlocked, with *Settings → Storage →
+USB web interface* turned on. Files land in the folder the web interface last
+had open, usually *My files* (`--folder` doesn't apply).
+
+### All options for `rmsend URL|FILE`
+
+| Flag | Applies to | Default (setting) | Meaning |
+|---|---|---|---|
+| `--pdf`, `--epub` | articles, notes | `pdf` (`format`) | output format |
+| `--cloud`, `--usb`, `--no-upload` | everything | `cloud` (`upload`) | where it goes |
+| `-f`, `--folder FOLDER` | cloud uploads | `/Inbox` (`folder`) | device folder |
+| `-d`, `--device move\|pro` | PDFs made or resized | `move` (`device`) | screen size |
+| `--ink normal\|dark\|bold\|vivid` | all PDFs | `vivid` (`ink`) | contrast |
+| `--notes-margin`, `--no-notes-margin` | articles, notes | off (`notes_margin`) | wide right margin |
+| `--reflow` | PDFs | | two columns → one |
+| `--sideways` | PDFs | | wide strips |
+| `--turned` | with `--sideways` | | upright pages turned a quarter |
+| `--no-check` | `--reflow`, `--sideways` | | skip the output checks |
+| `--no-crop` | PDFs | | don't crop margins |
+| `--no-save-md` | articles | | don't save the Markdown note |
+| `-t`, `--tag TAG` | articles | | extra tag on the note; repeatable |
+| `--full-page` | articles | | convert the whole page |
+
+---
+
+## Daily paper: `rmsend paper`
+
+A bundle of the day's articles from news feeds, as one PDF in `/Daily` on your
+device. It opens with a contents page whose entries jump to each article;
+each article starts on a new page with its source, author, date, reading time
+and link (Hacker News stories also show their points and link to the
+discussion).
+
+### Making a paper
+
+```
+rmsend paper                      # the default edition (tech)
+rmsend paper world                # another edition: tech, world, india, mexico, or your own
+rmsend paper tech+mexico          # several editions in one bundle
+rmsend paper india --minutes 20   # a shorter one
+rmsend paper mexico --translate en
+rmsend paper --list               # every edition and source
+rmsend paper --no-upload          # just make the file (nothing is marked as sent)
+```
+
+An **edition** is a named list of sources plus how long the bundle should take
+to read, and optionally when it should be made. Four ship with rmsend:
+
+| Edition | Sources | Reading time |
+|---|---|---|
+| `tech` (default) | Hacker News, The Verge, Ars Technica, Simon Willison, Quanta | 45 min |
+| `world` | BBC World, Al Jazeera, DW, NPR World | 30 min |
+| `india` | The Hindu, The Indian Express, Scroll, Hindustan Times | 30 min |
+| `mexico` | Mexico News Daily, El País México, El Universal, La Jornada (the last three in Spanish) | 30 min |
+
+More sources ship ready to add to any edition (see `rmsend paper --list`):
+Lobsters, The Register, TechCrunch, 404 Media, Rest of World, MIT Technology
+Review, IEEE Spectrum, One Useful Thing, Interconnects, Import AI, Benedict
+Evans, Platformer, The Pragmatic Engineer, Stratechery and Mint. Every feed was
+checked to load and convert cleanly. (The Guardian, France 24, ThePrint,
+Proceso and Animal Político refuse automated reading, so they're not
+included.)
+
+### How articles are picked
+
+1. **Your saved articles come first** (see [Saving articles for later](#saving-articles-for-later-rmsend-queue)).
+2. **Then the edition's sources take turns**, each offering its best article
+   first: the newest for news sites, the most points for Hacker News.
+3. **Articles fill the reading time**, at 230 words a minute. An article that
+   would run well over the time left is passed over for a shorter one, and
+   each source gives at most 3 articles (its `limit`).
+4. **Left out:**
+   - articles you've already been sent (remembered for 90 days);
+   - the same story from a second source;
+   - titles matching a `skip` pattern (The Verge skips deals and gift guides);
+   - articles older than the source's `max_age_days` (2 days; 7 for blogs that post weekly);
+   - pages that convert to under 200 words (teasers, paywalls, video pages);
+   - Hacker News text-only posts (Ask HN, Tell HN), and stories under 250 points.
+
+Photos are shrunk to the screen's width, which keeps a paper to a few MB, and
+the paper gets the same `ink` treatment as any PDF.
+
+### Saving articles for later: `rmsend queue`
+
+Found something during the day? Save it for the next paper:
+
+```
+rmsend queue https://example.com/long-read       # goes into the next paper made
+rmsend queue https://example.com/story -e world  # only into the next world paper
+rmsend queue --list                               # what's saved
+rmsend queue --clear                              # forget everything saved
+```
+
+Saved articles always go in, even past the reading time, and leave the queue
+once a paper with them has been sent.
+
+### Translation
+
+Spanish (and other non-English) articles stay in their language by default.
+To translate, set it on the edition (`translate = "en"`) or for one run
+(`--translate en`):
+
+| `translate` | What you get |
+|---|---|
+| `off` (default) | articles as written |
+| `en` | articles in English |
+| `bilingual` | each paragraph, with its English under it as a quote; the English title under the original |
+
+Translation uses your **local** model (the same server as handwriting
+recognition, `ocr_url`), so nothing leaves your Mac. It takes about a minute
+per article. If the model isn't running, the articles come untranslated, with
+a note at the top saying so.
+
+### Making papers on a schedule
+
+Tell each edition when to come, in the config:
+
+```toml
+[paper.editions.tech]
+schedule = "daily 06:00"
+
+[paper.editions.world]
+schedule = "sat 07:00"
+```
+
+Then turn the schedule on once:
+
+```
+rmsend schedule install   # set up the background job
+rmsend schedule status    # what's scheduled, next times, last results, recent log
+rmsend schedule remove    # turn it off
+```
+
+Schedule formats: `daily 06:00`, `weekdays 06:30`, `weekends 08:00`, or days
+separated by commas: `mon,thu 07:00`. Times are your Mac's local time, 24-hour.
+
+How it behaves:
+
+- `install` adds a macOS launchd job (`~/Library/LaunchAgents/com.rmsend.paper.plist`)
+  that runs `rmsend paper --due` every half hour, at login and after the Mac
+  wakes. `--due` makes only the editions whose time has passed since they were
+  last made.
+- **Changing a time** is just editing the config; no reinstall needed.
+- **Mac asleep at 6:00?** The paper is made when it wakes. Several missed days
+  make one paper, not several.
+- **Offline?** A failed run is tried again at the next check.
+- **Just turned it on in the evening?** An edition that has never been made
+  waits for its next time instead of arriving at once.
+- **Mac shut down?** Nothing is made. Nothing runs in the cloud, which keeps
+  your reMarkable login on your Mac. The device doesn't need to be awake: the
+  paper waits in the cloud until it syncs.
+- Output goes to `~/.local/state/rmsend/paper.log` (`rmsend schedule status`
+  shows the end of it).
+- The job doesn't see your shell's environment (`~/.zshrc`). If your local
+  model needs a token (`LM_API_TOKEN`), scheduled translation won't have it:
+  translate those editions by hand, or use a model server without a token.
+
+### Highlights in a paper
+
+`rmsend pull` handles papers article by article: each article you highlighted
+or wrote on gets its own note in `markdown_dir` (tagged `daily-paper`, made
+from the copy kept when the paper was built, pictures included), with only its
+own pages. Articles you didn't mark leave no note. These copies are kept for
+90 days.
+
+### Options for `rmsend paper`, `queue` and `schedule`
+
+| Command and flag | Meaning |
+|---|---|
+| `rmsend paper [EDITION ...]` | make a paper; join editions with `+` (default: `[paper] default`, `tech`) |
+| `--minutes N` | reading time to fill (default: the edition's `minutes`) |
+| `--translate off\|en\|bilingual` | translate non-English articles for this run (default: the edition's `translate`) |
+| `--list` | show every edition and source |
+| `--due` | make the scheduled editions that are due (what the schedule runs) |
+| `--cloud`, `--usb`, `--no-upload` | where it goes (default: `upload`); with `--no-upload` nothing is marked as sent |
+| `-f`, `--folder FOLDER` | device folder (default: `[paper] folder`, `/Daily`) |
+| `rmsend queue URL ...` | save articles for the next paper |
+| `-e`, `--edition NAME` | only for that edition's next paper |
+| `--list` / `--clear` | show / forget what's saved |
+| `rmsend schedule install\|status\|remove` | turn the schedule on, check it, turn it off |
+
+---
+
+## Bringing notes back: `rmsend pull`
+
+```
+rmsend pull                  # everything that changed since the last pull
+rmsend pull "Things we"      # only documents whose path on the device contains this
+rmsend pull --dry-run        # list what would be pulled, change nothing
+rmsend pull --all            # pull everything again, changed or not
+rmsend pull --no-ocr         # skip handwriting recognition
+```
+
+| Flag | Meaning |
+|---|---|
+| `NAME ...` | only documents whose path contains one of these (pulled again even if unchanged) |
+| `--all` | pull every document, not only changed ones |
+| `--no-ocr` | don't read handwriting (pages are still saved as pictures) |
+| `--dry-run` | list what would be pulled |
+
+### What you get
+
+- **Annotated articles, PDFs and EPUBs** update their note: the note rmsend
+  saved when you sent the article (found by its source URL), or a new note in
+  `markdown_dir`. Each page you marked gets:
+  - its highlights as quotes (freehand highlighter strokes are matched to the
+    words under them);
+  - your margin notes, transcribed by your local model;
+  - a picture of the page with your ink on it, in `attachments/`.
+- **Highlights are marked in the note's own text** as
+  `<mark class="rmsend">…</mark>`, which Obsidian shows as a highlight, in the
+  same colour you used on the device (yellow, green, pink, blue, orange,
+  gray). Erase a highlight on the device and the next pull unmarks it. Your
+  own `==highlights==` are never touched.
+- **Handwritten notebooks** become one note each in `notebooks_dir`, page by
+  page: the transcription, the page's tags as `#tags`, and a picture.
+- **Daily papers** go article by article (see [Highlights in a paper](#highlights-in-a-paper)).
+
+rmsend writes only between `<!-- rmsend:start -->` and `<!-- rmsend:end -->`
+in a note (plus the highlight marks), and replaces that block on each pull.
+Anything you write outside it is kept. Transcriptions are cached per page, so
+unchanged pages aren't read again; if the model is offline, the note says
+*(handwriting not transcribed)* and the document is tried again next time.
+`pull` only reads from the device (rmapi `find`, `ls` and `get`).
+
+### The local vision model
+
+Handwriting is read by an OpenAI-compatible model server on your Mac; nothing
+is sent anywhere else. Set `ocr_url` (and optionally `ocr_model`) in the config.
+
+- **LM Studio** (default, `http://127.0.0.1:1234/v1`): load a vision model such
+  as Qwen4-35B-A3B or Gemma 4 12B. If the server requires an API token, put it
+  in the environment variable named by `ocr_api_key_env` (default
+  `LM_API_TOKEN`), for example in `~/.zshrc`.
+- **llama-server** (no token needed):
+  ```
+  M=~/.lmstudio/models/lmstudio-community/gemma-4-12B-it-QAT-GGUF
+  llama-server -m $M/gemma-4-12B-it-QAT-Q4_0.gguf --mmproj $M/mmproj-gemma-4-12B-it-QAT-BF16.gguf \
+    --host 127.0.0.1 --port 8080 -c 8192 -ngl 99
+  ```
+  then set `ocr_url = "http://127.0.0.1:8080/v1"`. Homebrew llama.cpp 1.1.0
+  can't load Qwen4 models yet ("unknown pre-tokenizer"); use Gemma there, or
+  LM Studio for Qwen4.
+
+With Gemma 4 12B, short handwritten lines are read correctly in 6–8 seconds.
+
+---
+
+## Configuration
+
+### How settings work
+
+- The file is **`~/.config/rmsend/config.toml`** ([TOML](https://toml.io)
+  format). The first run writes it with every setting commented.
+- **Every setting is optional.** Leave one out and the built-in default applies.
+- **Flags win:** a command-line flag overrides the config for that run.
+- **Mistakes are caught:** an unknown setting, a typo in a value, an edition
+  naming a source that doesn't exist or a schedule rmsend can't read stops
+  rmsend with a message saying which line.
+- To use a different file, set `RMSEND_CONFIG=/path/to/config.toml`.
+
+### General settings
+
+| Setting | Default | Meaning | Flag |
+|---|---|---|---|
+| `upload` | `"cloud"` | `cloud`, `usb` or `none` | `--cloud` `--usb` `--no-upload` |
+| `folder` | `"/Inbox"` | device folder for cloud uploads (not papers) | `-f` |
+| `device` | `"move"` | `move` (Paper Pro Move) or `pro` (Paper Pro) | `-d` |
+| `format` | `"pdf"` | `pdf` or `epub`, for articles and notes | `--pdf` `--epub` |
+| `ink` | `"vivid"` | `normal`, `dark`, `bold` or `vivid` | `--ink` |
+| `notes_margin` | `false` | wide right margin on articles and notes | `--notes-margin` |
+| `markdown_dir` | `"~/Documents/rmsend/articles"` | where article notes are saved and pulled highlights go; point it at a vault folder. `""` turns saving off | `--no-save-md` |
+| `output_dir` | `"~/Documents/rmsend"` | where made PDFs and EPUBs are kept | |
+| `notebooks_dir` | `"~/Documents/rmsend/notebooks"` | where `pull` puts handwritten notebooks | |
+| `ocr_url` | `"http://127.0.0.1:1234/v1"` | local model server (handwriting, translation) | |
+| `ocr_model` | `""` | model name; `""` uses whatever the server has loaded | |
+| `ocr_api_key_env` | `"LM_API_TOKEN"` | name of the environment variable holding the server's token, if it needs one | |
+
+### Paper settings: `[paper]`
+
+Editions and sources ship in `src/rmsend/sources/*.toml`. The config's
+`[paper]` section changes them or adds your own. **For an edition or source
+that already exists, only the settings you write change**; everything else
+keeps its shipped value.
+
+`[paper]`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `folder` | `"/Daily"` | device folder for papers |
+| `default` | `"tech"` | the edition plain `rmsend paper` makes |
+
+`[paper.editions.NAME]`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `title` | the name, capitalised | shown on the paper and in its file name ("Tech Paper - 2026-12-27") |
+| `sources` | | source names, in the order they take turns |
+| `minutes` | `45` | reading time to fill |
+| `schedule` | none (only on request) | when to make it: `daily 06:00`, `weekdays 06:30`, `weekends 08:00`, `mon,thu 07:00` |
+| `skip` | `[]` | title patterns to leave out, for every source of this edition |
+| `translate` | `"off"` | `off`, `en` or `bilingual` for non-English sources |
+
+`[paper.sources.NAME]`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `name` | the key | shown in the paper |
+| `url` | | the RSS or Atom feed's address (required for `rss`) |
+| `kind` | `"rss"` | `rss` (any RSS/Atom feed) or `hackernews` |
+| `language` | `"en"` | e.g. `"es"`; non-English sources are translated when the edition asks |
+| `max_age_days` | `2` | ignore articles older than this |
+| `limit` | `3` | most articles from this source in one paper |
+| `skip` | `[]` | title patterns to leave out (regular expressions, any case) |
+| `min_points` | `250` | `hackernews` only: minimum points |
+
+`skip` patterns are regular expressions matched anywhere in the title,
+ignoring case: `"deal"`, `"% off"`, `"best .* to buy"`.
+
+### A full example
+
+```toml
+upload = "cloud"
+device = "move"
+ink = "vivid"
+markdown_dir = "~/Obsidian/Vault/Articles"
+notebooks_dir = "~/Obsidian/Vault/Notebooks"
+
+[paper]
+folder = "/Daily"
+default = "tech"
+
+# Change a shipped edition: add a schedule and pick its sources.
+[paper.editions.tech]
+schedule = "weekdays 06:00"
+sources = ["hackernews", "simon-willison", "ars-technica", "quanta", "interconnects"]
+
+# Keep Spanish, with the English under each paragraph, twice a week.
+[paper.editions.mexico]
+translate = "bilingual"
+schedule = "mon,thu 07:00"
+skip = ["fútbol", "horóscopo"]
+
+# An edition of your own.
+[paper.editions.weekend]
+title = "Weekend"
+sources = ["benedict-evans", "platformer", "one-useful-thing", "my-blog"]
+minutes = 60
+schedule = "sat 08:00"
+
+# A source of your own: any RSS or Atom feed.
+[paper.sources.my-blog]
+name = "A blog I like"
+url = "https://example.com/feed.xml"
+max_age_days = 7
+limit = 2
+
+# Change a shipped source.
+[paper.sources.hackernews]
+min_points = 400
+```
+
+### Environment variables
+
+| Variable | Meaning |
+|---|---|
+| `RMSEND_CONFIG` | use this config file instead of `~/.config/rmsend/config.toml` |
+| `RMSEND_STATE` | where `pull` keeps its state file; the paper's state goes next to it |
+| `LM_API_TOKEN` | the local model's token, if it needs one (the name is set by `ocr_api_key_env`) |
+| `RMAPI_CONFIG` | where rmapi keeps its login token |
+| `RMSEND_LAUNCH_AGENTS` | for tests: write the schedule job here and never call `launchctl` |
+
+---
+
+## Command reference
+
+| Command | What it does |
+|---|---|
+| `rmsend URL\|FILE ...` | send articles, notes, PDFs or EPUBs ([options](#all-options-for-rmsend-urlfile)) |
+| `rmsend paper [EDITION ...]` | make and send a daily paper ([options](#options-for-rmsend-paper-queue-and-schedule)) |
+| `rmsend queue URL ...` | save articles for the next paper |
+| `rmsend schedule install\|status\|remove` | make papers on a schedule |
+| `rmsend pull [NAME ...]` | bring highlights, margin notes and notebooks into the vault ([options](#bringing-notes-back-rmsend-pull)) |
+| `rmsend setup` | pair with the reMarkable cloud (once) |
+| `rmsend doctor` | check tools, pairing, USB and the local model |
+
+Every command takes `-h` for its help.
+
+---
+
+## Files and folders
+
+| Path | What's there |
+|---|---|
+| `~/.config/rmsend/config.toml` | your settings |
+| `~/Documents/rmsend/` (`output_dir`) | every PDF and EPUB rmsend made, papers included |
+| `markdown_dir` and its `attachments/` | saved articles and their images; pulled highlights |
+| `notebooks_dir` | pulled handwritten notebooks |
+| `~/.local/state/rmsend/pull.json` | what `pull` has seen, and cached transcriptions |
+| `~/.local/state/rmsend/paper.json` | links already sent, your queue, schedule results |
+| `~/.local/state/rmsend/papers/` | each paper's article copies, for `pull` (kept 90 days) |
+| `~/.local/state/rmsend/paper.log` | the schedule's output |
+| `~/Library/LaunchAgents/com.rmsend.paper.plist` | the schedule's job (after `rmsend schedule install`) |
+| `~/Library/Application Support/rmapi/rmapi.conf` | rmapi's cloud login token |
+
+---
+
+## Devices
+
+| `device` | Screen | Page size | Text |
+|---|---|---|---|
+| `move` (default) | Paper Pro Move, 7.3", 1696 × 954 at 264 ppi | 91.8 × 163.2 mm | 10 pt |
+| `pro` | Paper Pro, 11.8", 2160 × 1620 at 229 ppi | 179.7 × 239.6 mm | 11 pt |
+
+One page fills the screen, so text shows at its printed size. `--reflow` and
+`--sideways` also use the device's shape.
+
+---
+
+## Safety and privacy
+
+- **Add-only.** rmsend runs only `rmapi mkdir` and `rmapi put`, and never
+  `rm`, `mv`, `put --force` or `put --content-only` (a test checks this).
+  `pull` only reads (`find`, `ls`, `get`). A bug can't delete or overwrite
+  anything on your device.
+- **Your login token** (`~/Library/Application Support/rmapi/rmapi.conf`) is
+  kept readable only by you (mode 600). **Anyone with that file can read and
+  delete everything in your reMarkable cloud.** Never copy it into a repo. If
+  it leaks, remove the device at my.remarkable.com and the token stops working.
+- **Local only.** Handwriting recognition and translation use a model on your
+  Mac. The schedule runs on your Mac, not in the cloud.
+- **rmapi v0.0.35 was reviewed** (2026-12-25): its hard-coded hosts are all
+  reMarkable's (`internal.cloud.remarkable.com`,
+  `webapp-prod.cloud.remarkable.engineering`,
+  `document-storage-production-dot-remarkable-production.appspot.com`, see
+  `config/url.go`), and file contents go to signed upload links that
+  reMarkable's server hands out. The `RMAPI_HOST` / `RMAPI_AUTH` / `RMAPI_DOC`
+  environment variables redirect it (meant for self-hosted servers), so leave
+  them unset. Review again before moving to a newer version.
+- **USB uploads** go straight to the device at `10.11.99.1`; nothing touches
+  the internet.
+
+---
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| Not sure what's set up | `rmsend doctor` |
+| `ModuleNotFoundError` after an update | `uv tool install --editable . --reinstall` in the clone |
+| "not paired with the reMarkable cloud" | `rmsend setup` |
+| Uploaded, but not on the device | wake the device and let it sync; check the folder (`/Inbox`, or `/Daily` for papers) and its sort order |
+| An article fails with a site error (403, 530…) | the site blocks automated reading or needs a login; nothing to fix on your side |
+| An article comes out empty or partial | the page builds its content with JavaScript: try `--full-page` |
+| A `--sideways` page "sent cropped" | a check failed for that page, so it was sent whole instead of cut wrong |
+| Handwriting "not transcribed" | start LM Studio or llama-server (`rmsend doctor` shows whether it's reachable), then `rmsend pull` again |
+| A paper says "Not translated" | the local model wasn't running when it was made |
+| A scheduled paper didn't come | `rmsend schedule status` (was the Mac on? see the log) |
+| "unknown setting" or "unknown source" | a typo in the config; the message names it |
+
+---
+
+## Known limits
+
+- Reflowed pages drop the PDF's links. Cropped pages keep web links.
+- Full-width parts of a two-column paper (title block, wide figures) are scaled
+  down to the column width. Pinch to zoom.
+- Some sites block automated fetching or need a login; paid newsletters give
+  only their free posts.
+- Pages that build their content with JavaScript may extract poorly.
+- The Move stores highlight colours only as numbers. rmsend's table
+  (`HIGHLIGHT_HEX` in `rmdoc.py`) maps them, calibrated on a Move: 3 yellow,
+  4 green, 5 pink, 14 blue, 15 orange, 16 gray. Unknown codes show as yellow.
+
+---
 
 ## Development
 
@@ -380,53 +760,41 @@ to a newer tag.
 uv run pytest
 ```
 
-`src/rmsend/webclip.py` started as a copy of the author's web-clipping script
-from another project; this copy also reads Wikipedia's 2026 math markup (TeX
-in `data-mw`).
+- Tests never touch your config, vault, state or launchd: `tests/conftest.py`
+  points `RMSEND_CONFIG`, `RMSEND_STATE` and `RMSEND_LAUNCH_AGENTS` at a
+  temporary folder. Feeds and web pages are faked, so tests need no network.
+  The device fixtures are real Move files with the handwriting replaced by
+  synthetic strokes.
+- Layout of the code (`src/rmsend/`): `cli.py` (commands), `webclip.py`
+  (article extraction; started as a copy of the author's web-clipping script
+  from another project), `render.py` + `templates/page.typ` (pandoc → Typst
+  PDFs), `pdftools.py` (crop, reflow, sideways and their checks), `ink.py` +
+  `figures.py` (contrast), `paper.py` + `sources/` (daily paper),
+  `schedule.py` (launchd), `pull.py` + `rmdoc.py` + `marks.py` + `ocr.py`
+  (pulling notes back), `upload.py` (cloud and USB), `config.py`, `devices.py`.
+- Reflow and sideways are written with PyMuPDF rather than k2pdfopt: the
+  k2pdfopt download sits behind a captcha with no published checksums, and
+  PyMuPDF keeps text as real, highlightable text.
+- Commits follow [Conventional Commits](https://www.conventionalcommits.org)
+  (`feat(paper): …`, `fix(pull): …`, `docs(readme): …`).
 
-Tests never touch your config, vault, state or launchd: `tests/conftest.py`
-points `RMSEND_CONFIG`, `RMSEND_STATE` and `RMSEND_LAUNCH_AGENTS` at a
-temporary folder, and with `RMSEND_LAUNCH_AGENTS` set rmsend never calls
-`launchctl`. Feeds and pages are faked, so the tests need no network.
+---
 
-Reflow is written here with PyMuPDF instead of k2pdfopt: the k2pdfopt download
-sits behind a captcha and has no published checksums, and building on PyMuPDF
-keeps the text as real, highlightable text. It detects a centred gutter, keeps
-full-width parts (title, abstract, wide figures) in order, and cuts only between
-lines.
+## Roadmap
 
-## Next steps
+Next:
 
-`rmsend pull` (round trip v1) is done: highlights, margin notes and notebooks.
-Still to do:
-
-- **Route notebook pages by tag into vault templates.** A page tagged `idea`,
-  `decision` or `research` becomes its own note, built from a template in
-  your vault. (Page tags didn't come
-  through in the first test sync; confirm where the Move stores them.)
+- **Route notebook pages by tag:** a page tagged `idea`, `decision` or
+  `research` becomes its own note, built from a template in your vault.
 - **Sketches → Mermaid diagrams.**
-- Let highlight colours carry meaning (e.g. blue = definition, pink = disagree)
-  by routing or tagging the quotes by colour.
+- **Highlight colours with meaning** (e.g. blue = definition, pink = disagree),
+  tagging the quotes by colour.
 
-### Ideas to explore later
+Ideas to explore later:
 
-- **Margin questions, answered.** Write "?" in a margin or circle a term. On
-  the next sync, a local model answers and adds an answers page to the end of
-  the document. No developer mode needed.
-- **Hand-drawn symbols as commands.** ☐ → to-do item, ★ → vault note,
-  → → calendar event. The vision model reads the symbols during `pull`. No
-  developer mode needed.
-- **Answers in ink.** An AppLoad app on the device sends the page to the Mac's
-  local model (llama-server) and draws the reply back in ink, like
-  riddle and ghostwriter. Needs developer mode.
-
-## Known limits
-
-- Reflowed pages drop the PDF's links. Cropped pages keep web links.
-- Full-width parts of a two-column paper (title block, wide figures) are scaled
-  down to the column width. Pinch-zoom on the device for detail.
-- Some sites block automated fetching, or need a login. Those articles fail
-  with the site's error. For the daily paper, sources that did (The Guardian,
-  France 24, Proceso, Animal Político) are left out of the packs; paid
-  newsletters give only their free posts.
-- Pages that build content with JavaScript may extract poorly. Try `--full-page`.
+- **Margin questions, answered:** write "?" in a margin or circle a term; on the
+  next pull a local model adds an answers page.
+- **Hand-drawn symbols as commands:** ☐ → to-do, ★ → vault note, → → calendar
+  event, read during `pull`.
+- **Answers in ink:** a device app sends the page to the Mac's local model and
+  draws the reply back in ink (needs developer mode).
