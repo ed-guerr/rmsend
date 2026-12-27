@@ -63,6 +63,7 @@ class Source:
     max_age_days: float = 2
     limit: int = 3             # most articles from this source in one bundle
     max_minutes: int = 0       # longest article to take (0: the edition's)
+    read: bool = True          # false: counts towards top stories, never fetched (paywalls)
     skip: list[str] = field(default_factory=list)   # title patterns (regex, any case)
 
 
@@ -83,6 +84,10 @@ class Edition:
     cover: str = "mosaic"      # mosaic | collage | off
     colour: str = ""           # the masthead's colour, e.g. "#1d5fd1" (default: by edition)
     masthead: str = ""         # the name on the cover, e.g. "Daily Tech" (default: title)
+    summaries: bool = False    # a briefing up front: a summary of each article, linking to it
+    articles: bool = True      # false: the briefing only, without the articles
+    rank: str = "turns"        # turns (sources take turns) | coverage (top stories, see headlines.py)
+    top: int = 0               # rank = coverage: how many stories (0: 20)
 
     @property
     def longest(self) -> int:
@@ -93,6 +98,13 @@ class Edition:
 class Settings:
     folder: str = "/Daily"
     default: str = "tech"
+    summaries: bool | str = True   # false: never; true: editions that ask; "all": every paper
+
+
+def wants_summaries(edition: "Edition", settings: Settings, override: bool | None = None) -> bool:
+    if override is not None:
+        return override
+    return settings.summaries == "all" or (settings.summaries is True and edition.summaries)
 
 
 @dataclass
@@ -134,6 +146,8 @@ def load_catalog(user: dict | None = None) -> Catalog:
     if unknown:
         raise ValueError(f"[paper]: unknown setting(s): {', '.join(sorted(unknown))}")
     settings = Settings(**user)
+    if settings.summaries not in (True, False, "all"):
+        raise ValueError('[paper]: summaries must be false, true or "all"')
     cat = Catalog(
         settings,
         {sid: _build(Source, sid, s, f"[paper.sources.{sid}]") for sid, s in sources.items()},
@@ -154,6 +168,10 @@ def load_catalog(user: dict | None = None) -> Catalog:
             raise ValueError(f"[paper.editions.{e.id}]: translate must be off, en or bilingual")
         if e.schedule:
             parse_schedule(e.schedule)  # raises on a typo
+        if e.rank not in ("turns", "coverage"):
+            raise ValueError(f"[paper.editions.{e.id}]: rank must be turns or coverage")
+        if not e.articles and not e.summaries:
+            e.summaries = True      # a briefing-only paper is all summaries
         if e.cover == "auto":       # the old default
             e.cover = "mosaic"
         if e.cover not in ("collage", "mosaic", "off"):
@@ -183,7 +201,9 @@ def combine(cat: Catalog, names: list[str]) -> Edition:
         sitting_minutes=max(e.sitting_minutes for e in eds),
         long_reads=any(e.long_reads for e in eds),
         max_age_days=max(e.max_age_days for e in eds),
-        cover=eds[0].cover, colour=eds[0].colour)  # masthead: the joined title
+        cover=eds[0].cover, colour=eds[0].colour,  # masthead: the joined title
+        summaries=any(e.summaries for e in eds), articles=all(e.articles for e in eds),
+        rank=eds[0].rank, top=max(e.top for e in eds))
 
 
 # ----------------------------------------------------------------- schedule
@@ -319,6 +339,8 @@ class Candidate:
     discussion: str = ""
     queued: bool = False       # saved by you (rmsend queue)
     waiting: bool = False      # passed on: too long for an earlier paper
+    also: list = field(default_factory=list)       # top stories: the other outlets carrying it
+    also_urls: list = field(default_factory=list)  # ...and their links
 
 
 def _when(text: str) -> dt.datetime | None:
@@ -448,6 +470,7 @@ class Article:
     translated: bool = False
     title_en: str = ""         # bilingual: the English title, shown under the original
     image_url: str = ""        # the page's preview picture (for the cover)
+    summary: str = ""          # for the briefing
 
     @property
     def minutes(self) -> int:
@@ -747,14 +770,42 @@ def _article_block(i: int, a: Article, level: int) -> list[str]:
 PAGEBREAK = ["", "```{=typst}", "#pagebreak()", "```", ""]
 
 
-def bundle_markdown(articles: list[Article], *, notice: str = "", sitting: int = 0) -> str:
+def _where(a: Article) -> str:
+    c = a.candidate
+    return urlparse(a.clip.url).netloc.removeprefix("www.") if c.queued else c.source.name
+
+
+def _briefing_item(rank: int, a: Article, link: int | None) -> list[str]:
+    """One story in the briefing: headline, summary, who reported it, and a
+    link to the article further back (or to the site, without articles)."""
+    also = a.candidate.also
+    who = _where(a) + (f" · also {', '.join(also[:2])}" + (f" + {len(also) - 2} more" if len(also) > 2 else "")
+                       if also else "")
+    read = f"[Read →](#a{link})" if link else f"[Read at {_where(a)}](<{a.clip.url}>)"
+    return [f"### {rank}. {a.clip.title} {{#s{rank}}}", "", a.summary or "", "",
+            f"*{who} · {a.minutes} min* · {read}", ""]
+
+
+def bundle_markdown(articles: list[Article], *, notice: str = "", sitting: int = 0,
+                    briefing: bool = False, articles_too: bool = True) -> str:
     """The paper as Markdown: a contents page, then the articles, each on a
     new page. With `sitting` minutes, articles are grouped into parts read in
     one sitting each: the contents list them by part, each part opens on its
-    own heading (in the device's table of contents) and ends saying what's next."""
+    own heading (in the device's table of contents) and ends saying what's next.
+
+    With `briefing`, a summary of each article (Article.summary) takes the
+    contents' place, in the paper's order, each linking to its article; each
+    article ends with a link back to its summary. Without `articles_too`,
+    the paper is the briefing alone, linking to the sites."""
     total = sum(a.words for a in articles)
-    groups = split_sittings(articles, sitting) if sitting else [articles]
-    head = f"*{len(articles)} articles · about {round(total / WPM)} minutes"
+    groups = split_sittings(articles, sitting) if sitting and articles_too else [articles]
+    rank_of = {id(a): r for r, a in enumerate(articles, 1)}
+    if briefing:
+        brief_min = max(1, round(sum(len(a.summary.split()) for a in articles) / WPM))
+        head = f"*{len(articles)} stories · briefing about {brief_min} min"
+        head += f" · articles about {round(total / WPM)} min" if articles_too else ""
+    else:
+        head = f"*{len(articles)} articles · about {round(total / WPM)} minutes"
     if len(groups) > 1:
         head += f" · {len(groups)} sittings of about {sitting} minutes"
     # The device's table of contents lists parts and articles, not every
@@ -765,17 +816,25 @@ def bundle_markdown(articles: list[Article], *, notice: str = "", sitting: int =
              "", head + "*"]
     if notice:
         parts += ["", f"*{notice}*"]
-    parts += ["", "## Contents", ""]
     numbered: list[list[tuple[int, Article]]] = []
     n = 0
     for g in groups:
         numbered.append([(n + k + 1, a) for k, a in enumerate(g)])
         n += len(g)
+    number_of = {id(a): i for g in numbered for i, a in g}
     minutes = [sum(a.minutes for _, a in g) for g in numbered]
-    for p, g in enumerate(numbered, 1):
-        if len(groups) > 1:
-            parts += ["", f"**[Part {p} · about {minutes[p - 1]} min](#p{p})**", ""]
-        parts += [_contents_line(i, a) for i, a in g]
+    if briefing:
+        parts += ["", "## Briefing", ""]
+        for r, a in enumerate(articles, 1):
+            parts += _briefing_item(r, a, number_of[id(a)] if articles_too else None)
+        if not articles_too:
+            return "\n".join(parts)
+    else:
+        parts += ["", "## Contents", ""]
+        for p, g in enumerate(numbered, 1):
+            if len(groups) > 1:
+                parts += ["", f"**[Part {p} · about {minutes[p - 1]} min](#p{p})**", ""]
+            parts += [_contents_line(i, a) for i, a in g]
     for p, g in enumerate(numbered, 1):
         for k, (i, a) in enumerate(g):
             parts += PAGEBREAK
@@ -785,6 +844,8 @@ def bundle_markdown(articles: list[Article], *, notice: str = "", sitting: int =
                 parts += _article_block(i, a, 2)
             else:
                 parts += _article_block(i, a, 1)
+            if briefing:
+                parts += ["", f"[← Back to the briefing](#s{rank_of[id(a)]})"]
         if len(groups) > 1:
             nxt = (f"Next: part {p + 1}, about {minutes[p]} min." if p < len(groups)
                    else "That's the whole paper.")
@@ -873,12 +934,16 @@ def make_cover(edition: Edition, articles: list[Article], day: dt.date, session,
     from . import cover
     total = sum(a.minutes for a in articles)
     sittings = len(split_sittings(articles, edition.sitting_minutes)) if edition.sitting_minutes else 0
-    right = f"{len(articles)} articles · "
+    noun = "stories" if edition.rank == "coverage" else "articles"
+    if not edition.articles:
+        total = max(1, round(sum(len(a.summary.split()) for a in articles) / WPM))
+    right = f"{len(articles)} {noun} · "
     right += f"{sittings} sittings · {_reading_time(total)}" if sittings > 1 else _reading_time(total)
     left = (day.strftime("%B %Y") if edition.schedule.lower().startswith("monthly")
             else day.strftime("%A, %B %-d, %Y"))
     kind = edition.cover
-    pics = cover.fetch_pictures([a.image_url for a in articles], session, report)
+    urls = [a.image_url for a in articles][:12]  # a cover shows nine at most
+    pics = cover.fetch_pictures(urls, session, report)
     stories = [cover.Story(a.clip.title, a.candidate.source.name if not a.candidate.queued
                            else urlparse(a.clip.url).netloc.removeprefix("www."), a.minutes)
                for a in articles]
@@ -908,7 +973,7 @@ def pass_up_to(edition: Edition, cat: Catalog) -> int:
 
 def make(edition: Edition, cat: Catalog, cfg, work: Path, *, translate: str | None = None,
          minutes: int | None = None, session=None, now: dt.datetime | None = None,
-         report=print) -> Made | None:
+         summaries: bool | None = None, report=print) -> Made | None:
     """Build one bundle PDF in cfg's output folder; None if nothing to read."""
     from . import devices, ink, render
 
@@ -916,10 +981,17 @@ def make(edition: Edition, cat: Catalog, cfg, work: Path, *, translate: str | No
     session = session or webclip.new_session()
     work.mkdir(parents=True, exist_ok=True)
     state = load_state()
-    order = candidates(edition, cat, session, state, now, report)
-    articles, passed = choose(order, minutes or edition.minutes, lambda c: clip(c, session, work),
-                              report, longest=edition.longest, shortest=edition.min_minutes,
-                              pass_up_to=pass_up_to(edition, cat))
+    if edition.rank == "coverage":
+        from . import headlines
+        articles = headlines.pick(edition, cat, session, state, now,
+                                  lambda c: clip(c, session, work), report)
+        passed: list[Article] = []
+    else:
+        order = candidates(edition, cat, session, state, now, report)
+        articles, passed = choose(order, minutes or edition.minutes,
+                                  lambda c: clip(c, session, work), report,
+                                  longest=edition.longest, shortest=edition.min_minutes,
+                                  pass_up_to=pass_up_to(edition, cat))
     if not articles:
         return None
     shrink_images(work / "attachments")
@@ -941,10 +1013,15 @@ def make(edition: Edition, cat: Catalog, cfg, work: Path, *, translate: str | No
                 except Exception as exc:  # noqa: BLE001 - a failed translation keeps the original
                     report(f"! not translated ({exc})")
 
+    briefing = wants_summaries(edition, cat.settings, summaries)
+    if briefing:
+        notice = " ".join(x for x in (notice, add_summaries(articles, cfg, report)) if x)
+
     day = now.astimezone().date()
     name = doc_name(edition, day)
     title = f"{edition.title} Paper — {day.strftime('%a %b %-d, %Y')}"
-    body = bundle_markdown(articles, notice=notice, sitting=edition.sitting_minutes)
+    body = bundle_markdown(articles, notice=notice, sitting=edition.sitting_minutes,
+                           briefing=briefing, articles_too=edition.articles)
     device = devices.get(cfg.device)
     cover_file = None
     if edition.cover != "off":
@@ -961,8 +1038,34 @@ def make(edition: Edition, cat: Catalog, cfg, work: Path, *, translate: str | No
         tmp = work / "ink.pdf"
         ink.enhance(out, tmp, cfg.ink)
         shutil.copyfile(tmp, out)
-    save_manifest(name, edition, articles, article_pages(out, len(articles)), work)
+    if edition.articles:  # a briefing alone has no article pages to file highlights under
+        save_manifest(name, edition, articles, article_pages(out, len(articles)), work)
     return Made(out, articles, passed)
+
+
+def add_summaries(articles: list[Article], cfg, report=print) -> str:
+    """Article.summary for each, from the local model, or each article's
+    opening lines without one. Returns a notice for the paper ("" if none)."""
+    from . import headlines
+    ask = llm_asker(cfg)
+    if ask is None:
+        for a in articles:
+            a.summary = headlines.lede(a.clip.body)
+        notice = (f"Summaries are each article's opening lines: no local model at {cfg.ocr_url} "
+                  "was running.")
+        report("! " + notice)
+        return notice
+    failed = 0
+    for n, a in enumerate(articles, 1):
+        report(f"  summarising {n}/{len(articles)}: {a.clip.title[:50]}")
+        try:
+            a.summary = headlines.summarise(a, ask)
+        except Exception as exc:  # noqa: BLE001 - its opening lines instead
+            failed += 1
+            report(f"! no summary ({exc})")
+            a.summary = headlines.lede(a.clip.body)
+    return (f"{failed} summaries are the article's opening lines: the local model failed on them."
+            if failed else "")
 
 
 def mark_sent(articles: list[Article], edition: Edition, passed: list[Article] = ()) -> None:
@@ -971,7 +1074,7 @@ def mark_sent(articles: list[Article], edition: Edition, passed: list[Article] =
     state = load_state()
     today = dt.date.today().isoformat()
     for a in articles:
-        for url in (a.candidate.url, a.clip.url):
+        for url in (a.candidate.url, a.clip.url, *a.candidate.also_urls):
             state["sent"][norm_url(url)] = today
     done = {norm_url(a.candidate.url) for a in articles}
     state["queue"] = [q for q in state["queue"] if norm_url(q["url"]) not in done]
@@ -991,7 +1094,10 @@ def describe(cat: Catalog, out=sys.stdout) -> None:
     for e in sorted(cat.editions.values(), key=lambda e: e.id):
         mark = " (default)" if e.id == cat.settings.default else ""
         when = e.schedule or "on request"
-        extra = [f"articles up to {e.longest} min"]
+        extra = (["ranked by how many outlets carry each story"] if e.rank == "coverage"
+                 else [f"articles up to {e.longest} min"])
+        if wants_summaries(e, cat.settings):
+            extra.append("briefing up front" if e.articles else "briefing only")
         if e.min_minutes:
             extra.append(f"at least {e.min_minutes} min")
         if e.sitting_minutes:
@@ -1000,7 +1106,8 @@ def describe(cat: Catalog, out=sys.stdout) -> None:
             extra.append("takes passed-on long reads")
         if e.translate != "off":
             extra.append(f"translate {e.translate}")
-        print(f"{e.id}{mark}: {e.title}, {e.minutes} min, {when} ({', '.join(extra)})", file=out)
+        size = f"top {e.top or 20}" if e.rank == "coverage" else f"{e.minutes} min"
+        print(f"{e.id}{mark}: {e.title}, {size}, {when} ({', '.join(extra)})", file=out)
         for sid in e.sources:
             s = cat.sources[sid]
             lang = f" [{s.language}]" if s.language != "en" else ""

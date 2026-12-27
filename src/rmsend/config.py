@@ -70,6 +70,9 @@ ocr_api_key_env = "LM_API_TOKEN"
 # [paper.editions.monthly]   # about 4 hours in 45-minute sittings
 # schedule = "monthly 1 08:00"
 #
+# [paper.editions.headlines] # top 20 stories with a briefing up front
+# schedule = "daily 06:30"
+#
 # [paper.sources.my-blog]    # a source of your own
 # name = "My favourite blog"
 # url = "https://example.com/feed.xml"

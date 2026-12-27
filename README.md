@@ -350,7 +350,7 @@ discussion).
 
 ```
 rmsend paper                      # the default edition (tech)
-rmsend paper world                # another edition: tech, world, india, mexico, monthly, or your own
+rmsend paper world                # another edition: tech, world, india, mexico, monthly, headlines, or your own
 rmsend paper tech+mexico          # several editions in one bundle
 rmsend paper india --minutes 20   # a shorter one
 rmsend paper mexico --translate en
@@ -359,7 +359,7 @@ rmsend paper --no-upload          # just make the file (nothing is marked as sen
 ```
 
 An **edition** is a named list of sources plus how long the bundle should take
-to read, and optionally when it should be made. Five ship with rmsend:
+to read, and optionally when it should be made. Six ship with rmsend:
 
 | Edition | Sources | Reading time |
 |---|---|---|
@@ -367,6 +367,7 @@ to read, and optionally when it should be made. Five ship with rmsend:
 | `world` | BBC World, Al Jazeera, DW, NPR World | 30 min |
 | `india` | The Hindu, The Indian Express, Scroll, Hindustan Times | 30 min |
 | `mexico` | Mexico News Daily, El País México, El Universal, La Jornada (the last three in Spanish) | 30 min |
+| `headlines` | the day's top 20 stories, ranked by how many outlets carry them, with a briefing up front: BBC, NPR, CBS, NBC, PBS, ABC, Al Jazeera, DW (and NYT, Washington Post, Sky, Euronews counted, not read) | about 5 min briefing + the articles ([below](#top-stories-and-briefings)) |
 | `monthly` | the month's most-voted Hacker News stories, long reads other papers passed on, Quanta, IEEE Spectrum, MIT Technology Review, Rest of World | 4 hours, in 45-minute sittings ([below](#the-monthly-paper-read-in-sittings)) |
 
 More sources ship ready to add to any edition (see `rmsend paper --list`):
@@ -437,6 +438,44 @@ cover = "mosaic"          # mosaic (default), collage, or off
 ```
 
 The masthead name is set as large as fits the band, so longer names get smaller.
+
+### Top stories and briefings
+
+The `headlines` edition is the day's news at a glance:
+
+1. **Top stories by coverage** (`rank = "coverage"`, `top = 20`): every feed
+   is read, headlines about the same story are grouped (by shared names and
+   words, so "Israel kills Hezbollah chief" and "Funeral held for Hezbollah
+   commander killed in Israeli strike" are one story), and stories are ranked
+   by how many outlets carry them, then by how high they sit in the feeds.
+   When fewer than 20 stories are carried by several outlets, the list fills
+   up with the feeds' top stories. Stories sent in an earlier paper are left out.
+2. **Counted, not read:** sources with `read = false` (NYT, Washington Post,
+   Sky, Euronews: they refuse automated reading) count towards a story's rank
+   but are never fetched. Each story's article comes from the first outlet in
+   the edition's `sources` that can be read.
+3. **A briefing up front:** each story's headline, a 2–3 sentence summary
+   (about 60 words, written by your [local model](#the-local-vision-model)),
+   who reported it ("BBC News · also NPR, PBS NewsHour + 4 more"), and
+   **Read →**, which jumps to the article further back. Each article ends with
+   **← Back to the briefing**.
+
+Without a local model running, each summary is the article's opening lines
+and the briefing says so. Summaries take about 8 seconds each with Qwen in LM
+Studio, so a 20-story paper takes 2–3 minutes to make.
+
+**Briefings on other papers.** Any paper can have one. `[paper] summaries`
+decides which do:
+
+| `summaries` | Which papers get a briefing |
+|---|---|
+| `false` | none |
+| `true` (default) | editions with `summaries = true` (the shipped `headlines`) |
+| `"all"` | every paper |
+
+and `--summaries` / `--no-summaries` decides for one run. An edition with
+`articles = false` is the briefing alone, each summary linking to the site
+(a few pages instead of a hundred or more).
 
 ### Long reads passed on
 
@@ -575,6 +614,7 @@ own pages. Articles you didn't mark leave no note. These copies are kept for
 |---|---|
 | `rmsend paper [EDITION ...]` | make a paper; join editions with `+` (default: `[paper] default`, `tech`) |
 | `--minutes N` | reading time to fill (default: the edition's `minutes`) |
+| `--summaries` / `--no-summaries` | a briefing up front, or not, for this run (default: [`summaries`](#top-stories-and-briefings)) |
 | `--translate off\|en\|bilingual` | translate non-English articles for this run (default: the edition's `translate`) |
 | `--list` | show every edition and source |
 | `--due` | make the scheduled editions that are due (what the schedule runs) |
@@ -707,6 +747,7 @@ keeps its shipped value.
 |---|---|---|
 | `folder` | `"/Daily"` | device folder for papers |
 | `default` | `"tech"` | the edition plain `rmsend paper` makes |
+| `summaries` | `true` | which papers get a [briefing](#top-stories-and-briefings): `false` (none), `true` (editions that ask), `"all"` (every paper) |
 
 `[paper.editions.NAME]`:
 
@@ -725,6 +766,10 @@ keeps its shipped value.
 | `max_age_days` | each source's own | look back this far in every source (the monthly uses 31) |
 | `cover` | `"mosaic"` | the [cover](#covers): `mosaic`, `collage` or `off` |
 | `masthead` | the title | the name on the cover, e.g. `"Daily Tech"` |
+| `summaries` | `false` | a [briefing](#top-stories-and-briefings) up front (when `[paper] summaries = true`) |
+| `articles` | `true` | `false`: the briefing alone, without the articles |
+| `rank` | `"turns"` | `turns` (sources take turns filling the time) or `coverage` (top stories by how many outlets carry them) |
+| `top` | `20` | with `rank = "coverage"`: how many stories |
 | `colour` (or `color`) | by edition | the masthead's colour, e.g. `"#1d5fd1"` (tech blue, world green, india saffron, mexico red, monthly orange, weekend purple) |
 
 `[paper.sources.NAME]`:
@@ -739,6 +784,7 @@ keeps its shipped value.
 | `limit` | `3` | most articles from this source in one paper |
 | `skip` | `[]` | title patterns to leave out (regular expressions, any case) |
 | `max_minutes` | the edition's | longest article to take from this source |
+| `read` | `true` | `false`: counts towards top stories, never fetched (sites that refuse automated reading) |
 | `min_points` | `250` | `hackernews` only: minimum points |
 | `days` | `1.5` | `hackernews` only: stories from this many days back (`hackernews-month` uses 31) |
 

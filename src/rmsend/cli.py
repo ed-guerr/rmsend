@@ -302,11 +302,14 @@ def paper_command(argv: list[str], cfg) -> int:
         epilog="Editions and sources: rmsend paper --list. Configure them under [paper] "
                f"in {config_mod.CONFIG_PATH}.")
     p.add_argument("editions", nargs="*", metavar="EDITION",
-                   help="tech, world, india, mexico, monthly or your own; join with + (tech+mexico)")
+                   help="tech, world, india, mexico, monthly, headlines or your own; join with + (tech+mexico)")
     p.add_argument("--minutes", type=int, help="reading time to fill (default: the edition's)")
     p.add_argument("--translate", choices=("off", "en", "bilingual"),
                    help="non-English articles: keep (off), English, or both, paragraph by "
                         "paragraph (uses the local model)")
+    p.add_argument("--summaries", action=argparse.BooleanOptionalAction, default=None,
+                   help="a briefing up front: a short summary of each article, linking to it "
+                        "(uses the local model; default: the edition's and [paper] summaries)")
     p.add_argument("--list", action="store_true", help="show editions and sources")
     p.add_argument("--due", action="store_true",
                    help="make the scheduled editions that are due (what `rmsend schedule` runs)")
@@ -324,7 +327,8 @@ def paper_command(argv: list[str], cfg) -> int:
         with tempfile.TemporaryDirectory(prefix="rmsend-paper-") as t:
             try:
                 made = paper.make(edition, cat, cfg, Path(t), translate=args.translate,
-                                  minutes=args.minutes, report=lambda m: print(f"  {m}"))
+                                  minutes=args.minutes, summaries=args.summaries,
+                                  report=lambda m: print(f"  {m}"))
                 if made is None:
                     print("  nothing new to read")
                     return True, "nothing new"

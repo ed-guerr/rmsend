@@ -1,0 +1,62 @@
+# The day's top stories: every feed below is read, headlines about the same
+# story are grouped, and stories are ranked by how many outlets carry them.
+# A briefing up front summarises each one (with the local model) and links
+# to the article further back. Sources with read = false (paywalled) count
+# towards a story's rank but are never fetched. Uses Al Jazeera and DW from
+# the world pack. Give it a schedule in your config, e.g. "daily 06:30".
+
+[edition]
+title = "Headlines"
+sources = ["bbc-news", "npr-news", "cbs-news", "nbc-news", "pbs-newshour", "abc-news",
+           "al-jazeera", "dw", "nyt", "washington-post", "sky-news", "euronews"]
+rank = "coverage"
+top = 20
+summaries = true
+max_age_days = 1
+skip = ["^watch\\b", "^video\\b", "\\blive\\b:", "live updates", "^listen\\b", "quiz", "podcast",
+        "biggest stories", "year in review", "^\\d{4} in ", "how they rated", "best of \\d{4}", "sign up"]
+
+[sources.bbc-news]
+name = "BBC News"
+url = "https://feeds.bbci.co.uk/news/rss.xml"
+
+[sources.npr-news]
+name = "NPR"
+url = "https://feeds.npr.org/1001/rss.xml"
+
+[sources.cbs-news]
+name = "CBS News"
+url = "https://www.cbsnews.com/latest/rss/main"
+
+[sources.nbc-news]
+name = "NBC News"
+url = "https://feeds.nbcnews.com/nbcnews/public/news"
+
+[sources.pbs-newshour]
+name = "PBS NewsHour"
+url = "https://www.pbs.org/newshour/feeds/rss/headlines"
+
+[sources.abc-news]
+name = "ABC News"
+url = "https://abcnews.go.com/abcnews/topstories"
+
+# Counted, not read: these sites refuse automated reading or are paywalled.
+[sources.nyt]
+name = "The New York Times"
+url = "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml"
+read = false
+
+[sources.washington-post]
+name = "The Washington Post"
+url = "https://feeds.washingtonpost.com/rss/world"
+read = false
+
+[sources.sky-news]
+name = "Sky News"
+url = "https://feeds.skynews.com/feeds/rss/world.xml"
+read = false
+
+[sources.euronews]
+name = "Euronews"
+url = "https://www.euronews.com/rss"
+read = false

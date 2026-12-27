@@ -403,6 +403,7 @@ def mosaic(name: str, colour: str, left: str, right: str, pics: list[Pic], folde
     usable = [p for p in pics if p.kind != "logo"]
     if len(usable) < 4:
         usable = pics
+    usable = usable[:9]      # the first stories' pictures: more would make tiny tiles
     aspects = [min(max(p.aspect, 0.75), 2.2) for p in usable]
     n = len(usable)
     if n <= 7:
