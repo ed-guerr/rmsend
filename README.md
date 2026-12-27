@@ -702,6 +702,33 @@ short article translates in about 20 seconds.
 
 With Gemma 4 12B, short handwritten lines are read correctly in 6–8 seconds.
 
+#### Starting the model automatically
+
+A scheduled paper at 06:30 needs the model running. Rather than keeping a
+server up all day, rmsend can start one when a command needs it (translation,
+briefing summaries, handwriting in `pull`) and stop it when the command ends:
+
+```toml
+ocr_url = "http://127.0.0.1:8080/v1"
+model_start = "llama-server"
+llama_model = "~/.lmstudio/models/lmstudio-community/gemma-4-12B-it-QAT-GGUF/gemma-4-12B-it-QAT-Q4_0.gguf"
+llama_mmproj = "~/.lmstudio/models/lmstudio-community/gemma-4-12B-it-QAT-GGUF/mmproj-gemma-4-12B-it-QAT-BF16.gguf"
+llama_args = ["-c", "8192", "-ngl", "99"]   # the default
+```
+
+- llama-server is found on your PATH or in Homebrew's folders (or set
+  `llama_server` to its path); it listens on `ocr_url`'s port, which must be
+  on this computer. Gemma 4 12B loads in about 6 seconds.
+- A server already answering at `ocr_url` is used and left running: rmsend
+  only stops what it started itself.
+- If the model doesn't load (a wrong path, not enough memory), the paper is
+  made anyway, untranslated or with opening-line summaries, and the reason is
+  printed. The server's output goes to `~/.local/state/rmsend/model-server.log`.
+- `model_start = "lmstudio"` does the same with LM Studio's `lms` command
+  (`lms server start`, then `lms load` of `ocr_model`, which must be set).
+- `rmsend doctor` shows whether the model is answering and how it would be
+  started.
+
 ---
 
 ## Configuration
@@ -733,6 +760,11 @@ With Gemma 4 12B, short handwritten lines are read correctly in 6–8 seconds.
 | `ocr_url` | `"http://127.0.0.1:1234/v1"` | local model server (handwriting, translation) | |
 | `ocr_model` | `""` | model name; `""` uses whatever the server has loaded | |
 | `ocr_api_key_env` | `"LM_API_TOKEN"` | name of the environment variable holding the server's token, if it needs one | |
+| `model_start` | `"off"` | start the model server when needed and stop it after: `off`, `llama-server` or `lmstudio` ([details](#starting-the-model-automatically)) | |
+| `llama_model` | `""` | the `.gguf` model llama-server loads | |
+| `llama_mmproj` | `""` | the model's `mmproj` file (needed to read handwriting) | |
+| `llama_args` | `["-c", "8192", "-ngl", "99"]` | extra llama-server options | |
+| `llama_server` | `""` | path to llama-server (`""`: on PATH or Homebrew's) | |
 
 ### Paper settings: `[paper]`
 
@@ -745,7 +777,7 @@ keeps its shipped value.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `folder` | `"/Daily"` | device folder for papers |
+| `folder` | `"/Daily"` | device folder for papers (an edition's own `folder` wins; `-f` wins over both) |
 | `default` | `"tech"` | the edition plain `rmsend paper` makes |
 | `summaries` | `true` | which papers get a [briefing](#top-stories-and-briefings): `false` (none), `true` (editions that ask), `"all"` (every paper) |
 
@@ -766,6 +798,7 @@ keeps its shipped value.
 | `max_age_days` | each source's own | look back this far in every source (the monthly uses 31) |
 | `cover` | `"mosaic"` | the [cover](#covers): `mosaic`, `collage` or `off` |
 | `masthead` | the title | the name on the cover, e.g. `"Daily Tech"` |
+| `folder` | `[paper] folder` | device folder for this edition, e.g. `"/Monthly"`; can include the date: `"/Daily/{year}-{month}"` (also `{month_name}`) |
 | `summaries` | `false` | a [briefing](#top-stories-and-briefings) up front (when `[paper] summaries = true`) |
 | `articles` | `true` | `false`: the briefing alone, without the articles |
 | `rank` | `"turns"` | `turns` (sources take turns filling the time) or `coverage` (top stories by how many outlets carry them) |

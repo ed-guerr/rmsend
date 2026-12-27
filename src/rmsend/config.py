@@ -52,6 +52,12 @@ ocr_url = "http://127.0.0.1:1234/v1"
 ocr_model = ""
 # Name of the environment variable holding the server's API token, if it needs one.
 ocr_api_key_env = "LM_API_TOKEN"
+# Start the server when a command needs it and it isn't running, and stop it
+# afterwards: "off", "llama-server" (llama.cpp) or "lmstudio" (needs ocr_model).
+# model_start = "llama-server"
+# llama_model = "~/models/gemma-4-12B-it-QAT-Q4_0.gguf"
+# llama_mmproj = "~/models/mmproj-gemma-4-12B-it-QAT-BF16.gguf"   # to read handwriting
+# llama_args = ["-c", "8192", "-ngl", "99"]
 
 # --- rmsend paper -----------------------------------------------------------
 # Bundles of news articles. Editions tech, world, india, mexico and monthly come
@@ -93,6 +99,11 @@ class Config:
     ocr_url: str = "http://127.0.0.1:1234/v1"
     ocr_model: str = ""
     ocr_api_key_env: str = "LM_API_TOKEN"
+    model_start: str = "off"   # off | llama-server | lmstudio: start the server when needed
+    llama_server: str = ""     # path to llama-server ("" = on PATH or Homebrew's)
+    llama_model: str = ""      # the .gguf model llama-server loads
+    llama_mmproj: str = ""     # its mmproj file (needed to read handwriting)
+    llama_args: list = field(default_factory=lambda: ["-c", "8192", "-ngl", "99"])
     paper: dict = field(default_factory=dict)  # [paper] section, see paper.py
 
     @property
@@ -126,6 +137,9 @@ def load(path: Path | None = None) -> Config:
         raise ValueError(f"{path}: device must be move or pro, not {cfg.device!r}")
     if cfg.ink not in ("normal", "dark", "bold", "vivid"):
         raise ValueError(f"{path}: ink must be normal, dark, bold or vivid, not {cfg.ink!r}")
+    if cfg.model_start not in ("off", "llama-server", "lmstudio"):
+        raise ValueError(f"{path}: model_start must be off, llama-server or lmstudio, "
+                         f"not {cfg.model_start!r}")
     if cfg.format not in ("pdf", "epub"):
         raise ValueError(f"{path}: format must be pdf or epub, not {cfg.format!r}")
     from .paper import load_catalog

@@ -342,6 +342,9 @@ class Puller:
             dry_run: bool = False) -> int:
         if not upload.is_paired():
             raise upload.UploadError("not paired with the reMarkable cloud yet: run `rmsend setup`")
+        if self.ocr is not None:
+            from . import model_server
+            model_server.ensure(self.cfg)
         if self.ocr is not None and not self.ocr.available():
             print(f"  ! no vision model at {self.cfg.ocr_url}; handwriting will be marked "
                   "untranscribed (start LM Studio or llama-server, or see `ocr_url` in the config)",

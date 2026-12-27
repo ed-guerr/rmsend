@@ -249,8 +249,9 @@ def doctor() -> int:
     from .ocr import Ocr
     cfg = config_mod.load()
     vision = Ocr(cfg.ocr_url, cfg.ocr_model, cfg.ocr_api_key_env).available()
-    print(f"{'ok ' if vision else 'no '}  vision  {cfg.ocr_url}"
-          f"{'' if vision else ' not reachable (needed by rmsend pull for handwriting)'}")
+    from . import model_server
+    print(f"{'ok ' if vision else 'no '}  model   {cfg.ocr_url}"
+          f"{' answering' if vision else ' not answering'}; {model_server.describe(cfg)}")
     paired = upload.is_paired()
     print(f"{'ok ' if paired else 'no '}  cloud   {'paired' if paired else 'not paired: run rmsend setup'}"
           f" ({upload.token_path()})")
@@ -320,10 +321,10 @@ def paper_command(argv: list[str], cfg) -> int:
         paper.describe(cat)
         return 0
     how = args.upload or cfg.upload
-    folder = args.folder or cat.settings.folder
 
     def run(edition) -> tuple[bool, str]:
         print(f"{edition.title} paper")
+        folder = args.folder or paper.folder_for(edition, cat.settings, dt.date.today())
         with tempfile.TemporaryDirectory(prefix="rmsend-paper-") as t:
             try:
                 made = paper.make(edition, cat, cfg, Path(t), translate=args.translate,

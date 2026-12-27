@@ -84,6 +84,8 @@ class Edition:
     cover: str = "mosaic"      # mosaic | collage | off
     colour: str = ""           # the masthead's colour, e.g. "#1d5fd1" (default: by edition)
     masthead: str = ""         # the name on the cover, e.g. "Daily Tech" (default: title)
+    folder: str = ""           # device folder for this edition ("" = [paper] folder); may use
+                               # {year}, {month} (01-12) and {month_name}: "/Daily/{year}-{month}"
     summaries: bool = False    # a briefing up front: a summary of each article, linking to it
     articles: bool = True      # false: the briefing only, without the articles
     rank: str = "turns"        # turns (sources take turns) | coverage (top stories, see headlines.py)
@@ -99,6 +101,18 @@ class Settings:
     folder: str = "/Daily"
     default: str = "tech"
     summaries: bool | str = True   # false: never; true: editions that ask; "all": every paper
+
+
+def folder_for(edition: "Edition", settings: Settings, day: dt.date) -> str:
+    """The device folder a paper goes to: the edition's, else [paper] folder,
+    with {year}, {month} and {month_name} filled in."""
+    pattern = edition.folder or settings.folder
+    try:
+        return pattern.format(year=f"{day.year}", month=f"{day.month:02d}",
+                              month_name=day.strftime("%B"))
+    except (KeyError, IndexError, ValueError) as exc:
+        raise ValueError(f"folder {pattern!r}: use {{year}}, {{month}} or {{month_name}} "
+                         f"({exc})") from None
 
 
 def wants_summaries(edition: "Edition", settings: Settings, override: bool | None = None) -> bool:
@@ -168,6 +182,8 @@ def load_catalog(user: dict | None = None) -> Catalog:
             raise ValueError(f"[paper.editions.{e.id}]: translate must be off, en or bilingual")
         if e.schedule:
             parse_schedule(e.schedule)  # raises on a typo
+        if e.folder:
+            folder_for(e, settings, dt.date(2026, 1, 1))  # raises on an unknown {name}
         if e.rank not in ("turns", "coverage"):
             raise ValueError(f"[paper.editions.{e.id}]: rank must be turns or coverage")
         if not e.articles and not e.summaries:
@@ -203,7 +219,7 @@ def combine(cat: Catalog, names: list[str]) -> Edition:
         max_age_days=max(e.max_age_days for e in eds),
         cover=eds[0].cover, colour=eds[0].colour,  # masthead: the joined title
         summaries=any(e.summaries for e in eds), articles=all(e.articles for e in eds),
-        rank=eds[0].rank, top=max(e.top for e in eds))
+        rank=eds[0].rank, top=max(e.top for e in eds), folder=eds[0].folder)
 
 
 # ----------------------------------------------------------------- schedule
@@ -694,10 +710,11 @@ def translate_article(art: Article, mode: str, ask) -> None:
 def llm_asker(cfg):
     """ask(prompt) -> text, from the local model in the config (the same
     server that reads handwriting), or None if it isn't running."""
+    from . import model_server
     from .ocr import Ocr
-    model = Ocr(cfg.ocr_url, cfg.ocr_model, cfg.ocr_api_key_env, timeout=600)
-    if not model.available():
+    if not model_server.ensure(cfg, report=lambda m: print(f"  {m}")):
         return None
+    model = Ocr(cfg.ocr_url, cfg.ocr_model, cfg.ocr_api_key_env, timeout=600)
     return model.complete
 
 
@@ -1003,7 +1020,8 @@ def make(edition: Edition, cat: Catalog, cfg, work: Path, *, translate: str | No
         ask = llm_asker(cfg)
         if ask is None:
             notice = (f"Not translated: no local model at {cfg.ocr_url}. Start LM Studio or "
-                      "llama-server to have these articles in English.")
+                      "llama-server, or set model_start in the config, to have these articles "
+                      "in English.")
             report("! " + notice)
         else:
             for a in foreign:
