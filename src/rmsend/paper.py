@@ -504,12 +504,38 @@ def shrink_images(folder: Path, max_px: int = IMAGE_PX) -> None:
             small.save(f)
 
 
+def clean_title(title: str, source: str, url: str) -> str:
+    """Drop the site's name from the end of a headline: "Essay | Aeon Essays",
+    "Love (Stanford Encyclopedia of Philosophy)", "Story - BBC News"."""
+    host = urlparse(url).netloc.lower().removeprefix("www.").split(".")[0]
+    names = {w for w in re.findall(r"[a-z]{4,}", f"{source} {host}".lower())} | {host}
+
+    def is_site(part: str) -> bool:
+        words = set(re.findall(r"[a-z]{4,}", part.lower()))
+        return (bool(words & names) or host in re.findall(r"[a-z0-9]+", part.lower())
+                or part.lower().replace(" ", "") == host)
+
+    t = title.strip()
+    for _ in range(2):
+        m = re.fullmatch(r"(.{2,}?)\s*\(([^()]{3,60})\)", t)
+        if m and is_site(m[2]):
+            t = m[1].strip()
+            continue
+        m = re.fullmatch(r"(.{12,}?)\s+(?:\||–|—|-|·)\s+([^|–—·]{2,60})", t)
+        if m and (is_site(m[2]) or (" | " in t and len(m[2].split()) <= 4)):
+            t = m[1].strip()
+            continue
+        break
+    return t
+
+
 def clip(c: Candidate, session: requests.Session, work: Path) -> Article | None:
     html, final = webclip.fetch(c.url, session, 30)
     page = webclip.parse_page(html, final, keep_data_images=True)
     webclip.download_images(page.article, final, work / "attachments", work, session, 30,
                             page.svgs)
     result = page.finish()
+    result.title = clean_title(result.title or c.title, c.source.name, final)
     if c.queued:
         c.title = result.title or c.title
     result.body = tidy_body(result.body, result.title)

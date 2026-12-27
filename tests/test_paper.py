@@ -292,6 +292,23 @@ def test_tidy_body_cuts_newsletter_furniture():
     assert paper.tidy_body("Text.\n\n### Discussion about this video\n\nx", "T") == "Text."
 
 
+def test_clean_title_drops_site_names():
+    ct = paper.clean_title
+    assert ct("To flourish, you need the right theory of risk | Aeon Essays", "Aeon",
+              "https://aeon.co/essays/x") == "To flourish, you need the right theory of risk"
+    assert ct("What does it take to see the world? | Psyche Ideas", "Psyche",
+              "https://psyche.co/ideas/x") == "What does it take to see the world?"
+    assert ct("Love (Stanford Encyclopedia of Philosophy)", "Stanford Encyclopedia of Philosophy",
+              "https://plato.stanford.edu/entries/love/") == "Love"
+    assert ct("Markets slide as rates rise - BBC News", "BBC Business",
+              "https://www.bbc.com/news/x") == "Markets slide as rates rise"
+    # left alone: a dash that is part of the headline, brackets that aren't the site
+    assert ct("Sergey Levine – Will we unlock robotics in 2027?", "Dwarkesh",
+              "https://www.dwarkesh.com/p/x") == "Sergey Levine – Will we unlock robotics in 2027?"
+    assert ct("Claude 5.6 Sonnet (and Opus) arrive", "Simon Willison",
+              "https://simonwillison.net/x") == "Claude 5.6 Sonnet (and Opus) arrive"
+
+
 def test_tidy_body_drops_repeats():
     body = "My Title\n\nThe summary.\n\nThe summary.\n\nReal text."
     assert paper.tidy_body(body, "My Title") == "The summary.\n\nReal text."
