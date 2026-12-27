@@ -42,6 +42,44 @@ overwrites anything there.
 
 ## Getting started
 
+### Quick install: `install.sh`
+
+```
+git clone <this repository> rmsend && cd rmsend
+./install.sh
+```
+
+The script sets everything up on macOS (with [Homebrew](https://brew.sh)) or
+Linux, and is safe to run again (after a `git pull`, say):
+
+1. **Tools:** installs uv, pandoc and Typst if they're missing or too old:
+   with Homebrew on macOS (without upgrading anything else you have), and on
+   Linux into `~/.local/bin` from pinned releases checked against their
+   SHA-256, so no `sudo` is needed. Linux needs `curl`, `tar`, `xz` and `git`
+   (`sudo apt install curl tar xz-utils git`).
+2. **rmapi:** builds the reviewed release, after checking it's the reviewed
+   commit (see [Safety and privacy](#safety-and-privacy)). Go comes from
+   Homebrew on macOS; on Linux a private copy is used only for this build.
+3. **rmsend** itself (`uv tool install --editable .`), and the commented
+   default config on first run. **An existing config is never changed**, except
+   to add the model settings in step 5 if you ask for them and haven't set any.
+4. **Pairing** with the reMarkable cloud, if you aren't paired: it runs
+   `rmsend setup`, which asks for a one-time code from
+   https://my.remarkable.com/device/browser/connect.
+5. **Optional: the local model**, for translation, briefings and handwriting:
+   llama.cpp (Homebrew on macOS; on Linux, install it yourself first) and
+   Gemma 4 12B (about 7 GB, checked after downloading; LM Studio's copy is
+   used if you have it), with `model_start = "llama-server"` in the config so
+   it's [started when needed](#starting-the-model-automatically).
+6. **Optional: the schedule** for papers (`rmsend schedule install`).
+7. `rmsend doctor` to finish.
+
+Options: `--dry-run` shows what it would do and changes nothing; `--yes` takes
+the defaults without asking (the optional steps stay off); `--model`,
+`--schedule` turn those steps on; `--no-pair`; `--rebuild-rmapi`.
+
+The steps below do the same by hand.
+
 ### What you need
 
 | | Needed for | macOS | Linux |

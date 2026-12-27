@@ -22,7 +22,7 @@ rmsend doctor     check that everything rmsend needs is installed
 rmsend pull       bring highlights and handwriting back into the vault
 rmsend paper [EDITION]   today's bundle of news articles (see rmsend paper -h)
 rmsend queue URL  save an article for the next paper
-rmsend schedule install|status|remove   make papers on time (macOS)
+rmsend schedule install|status|remove   make papers on time (launchd on macOS, systemd on Linux)
 """
 
 

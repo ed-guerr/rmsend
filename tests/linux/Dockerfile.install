@@ -1,0 +1,15 @@
+# Try install.sh on a bare Ubuntu: only what the script asks you to have.
+#
+#   docker build -f tests/linux/Dockerfile.install -t rmsend-install .
+#   docker run --rm rmsend-install                  # runs ./install.sh --yes, twice
+#
+# Nothing from your Mac goes in except the source (see .dockerignore).
+FROM ubuntu:24.04
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl tar xz-utils git \
+ && rm -rf /var/lib/apt/lists/*
+RUN useradd -m reader
+USER reader
+COPY --chown=reader . /home/reader/rmsend
+WORKDIR /home/reader/rmsend
+CMD ["bash", "-c", "./install.sh --yes && echo '=== second run ===' && ./install.sh --yes && export PATH=$HOME/.local/bin:$PATH && rmsend https://example.com --no-upload && ./install.sh --model --dry-run | tail -12 && ls -la ~/Documents/rmsend"]
