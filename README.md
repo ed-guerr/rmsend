@@ -405,6 +405,30 @@ subscribers; the free part ends here."*
 Photos are shrunk to the screen's width, which keeps a paper to a few MB, and
 the paper gets the same `ink` treatment as any PDF.
 
+### Covers
+
+Each paper opens with a cover, which is also its thumbnail in My files: a
+masthead in the edition's colour (the edition's name, the date, how many
+articles and how long), and the articles' own preview pictures (the ones
+sites show when a link is shared).
+
+- **Collage** (daily papers): the lead story's picture and headline, then
+  rows of two pictures with their headlines; stories without a picture are
+  listed below as far as there's room.
+- **Mosaic** (papers in sittings, like the monthly): every picture edge to
+  edge, with the masthead as a band across them, saying how many sittings.
+
+Pictures keep close to their own shape: each row is as tall as its pictures
+need to fill the width side by side. Where a picture must still be cut, the
+part kept is the busiest (edges, colour, faces), favouring the top; diagrams,
+logos and title cards are shown whole on their own background colour instead
+of being cut. With no pictures at all, the cover lists the headlines.
+
+The cover is uploaded as the document's thumbnail whatever the device's cover
+setting (rmapi's `--coverpage`). Turn it off with `cover = "off"` on an
+edition, or choose the layout with `cover = "collage"` or `"mosaic"`; set the
+masthead colour with `colour = "#1d5fd1"`.
+
 ### Long reads passed on
 
 An edition with `long_reads = true` (the shipped `monthly`, or your own
@@ -674,6 +698,8 @@ keeps its shipped value.
 | `sitting_minutes` | `0` (one part) | split the paper into parts of about this many minutes |
 | `long_reads` | `false` | take the articles other editions passed on as too long |
 | `max_age_days` | each source's own | look back this far in every source (the monthly uses 31) |
+| `cover` | `"auto"` | the [cover](#covers): `collage`, `mosaic`, `off`, or `auto` (mosaic for papers in sittings, else collage) |
+| `colour` | by edition | the masthead's colour, e.g. `"#1d5fd1"` (tech blue, world green, india saffron, mexico red, monthly orange, weekend purple) |
 
 `[paper.sources.NAME]`:
 

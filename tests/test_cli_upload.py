@@ -45,7 +45,10 @@ import os, sys
 open({str(log)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
 args = sys.argv[1:]
 if args[:2] == ["-ni", "put"]:
-    name = os.path.splitext(os.path.basename(args[2]))[0]
+    if os.environ.get("OLD_RMAPI") and any(a.startswith("--coverpage") for a in args):
+        print("flag provided but not defined: -coverpage", file=sys.stderr)
+        sys.exit(1)
+    name = os.path.splitext(os.path.basename(args[-2]))[0]
     if name in os.environ.get("EXISTING", "").split("|"):
         print("Error: entry already exists (use --force to recreate)", file=sys.stderr)
         sys.exit(1)
@@ -70,6 +73,21 @@ def test_cloud_upload_adds_never_replaces(fake_rmapi, tmp_path, monkeypatch):
     for forbidden in ("--force", "--content-only", " rm ", " mv "):
         assert forbidden not in calls
     assert stat.S_IMODE(token.stat().st_mode) == 0o600  # token locked down
+
+
+def test_cloud_upload_first_page_cover(fake_rmapi, tmp_path, monkeypatch):
+    log, _ = fake_rmapi
+    f = tmp_path / "Paper.pdf"
+    f.write_bytes(b"%PDF-1.4")
+    assert upload.cloud_upload(f, "/Daily", first_page_cover=True) == "Paper"
+    assert f"-ni put --coverpage=1 {f} /Daily" in log.read_text()
+    # an rmapi without the option: sent anyway, without it
+    monkeypatch.setenv("OLD_RMAPI", "1")
+    g = tmp_path / "Other.pdf"
+    g.write_bytes(b"%PDF-1.4")
+    assert upload.cloud_upload(g, "/Daily", first_page_cover=True) == "Other"
+    assert f"-ni put {g} /Daily" in log.read_text()
+    assert "--force" not in log.read_text()
 
 
 def test_cloud_upload_requires_pairing(tmp_path, monkeypatch):

@@ -227,9 +227,9 @@ def make(item: str, args, cfg, session, tmp: Path) -> Path:
     raise ValueError(f"don't know how to send {ext or 'this'} files (PDF, EPUB, Markdown or a URL)")
 
 
-def send(file: Path, how: str, folder: str) -> str:
+def send(file: Path, how: str, folder: str, first_page_cover: bool = False) -> str:
     if how == "cloud":
-        name = upload.cloud_upload(file, folder)
+        name = upload.cloud_upload(file, folder, first_page_cover)
         return f"uploaded to {folder.rstrip('/') or ''}/{name} (cloud)"
     if how == "usb":
         return f"uploaded {upload.usb_upload(file)} over USB"
@@ -329,7 +329,7 @@ def paper_command(argv: list[str], cfg) -> int:
                     print("  nothing new to read")
                     return True, "nothing new"
                 print(f"  file: {made.pdf}")
-                print(f"  {send(made.pdf, how, folder)}")
+                print(f"  {send(made.pdf, how, folder, first_page_cover=edition.cover != 'off')}")
             except (requests.RequestException, ValueError, render.RenderError,
                     upload.UploadError, RuntimeError, OSError) as exc:
                 print(f"  error: {exc}", file=sys.stderr)

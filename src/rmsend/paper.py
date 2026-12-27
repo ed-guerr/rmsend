@@ -80,6 +80,8 @@ class Edition:
     sitting_minutes: int = 0   # split into parts of about this long (0: one part)
     long_reads: bool = False   # takes articles too long for other editions
     max_age_days: float = 0    # look back this far in every source (0: each source's own)
+    cover: str = "auto"        # auto | collage | mosaic | off (auto: mosaic when in sittings)
+    colour: str = ""           # the masthead's colour, e.g. "#1d5fd1" (default: by edition)
 
     @property
     def longest(self) -> int:
@@ -148,6 +150,10 @@ def load_catalog(user: dict | None = None) -> Catalog:
             raise ValueError(f"[paper.editions.{e.id}]: translate must be off, en or bilingual")
         if e.schedule:
             parse_schedule(e.schedule)  # raises on a typo
+        if e.cover not in ("auto", "collage", "mosaic", "off"):
+            raise ValueError(f"[paper.editions.{e.id}]: cover must be auto, collage, mosaic or off")
+        if e.colour and not re.fullmatch(r"#[0-9a-fA-F]{6}", e.colour):
+            raise ValueError(f"[paper.editions.{e.id}]: colour must look like \"#1d5fd1\"")
     return cat
 
 
@@ -170,7 +176,8 @@ def combine(cat: Catalog, names: list[str]) -> Edition:
         min_minutes=min(e.min_minutes for e in eds),
         sitting_minutes=max(e.sitting_minutes for e in eds),
         long_reads=any(e.long_reads for e in eds),
-        max_age_days=max(e.max_age_days for e in eds))
+        max_age_days=max(e.max_age_days for e in eds),
+        cover=eds[0].cover, colour=eds[0].colour)
 
 
 # ----------------------------------------------------------------- schedule
@@ -434,6 +441,7 @@ class Article:
     words: int
     translated: bool = False
     title_en: str = ""         # bilingual: the English title, shown under the original
+    image_url: str = ""        # the page's preview picture (for the cover)
 
     @property
     def minutes(self) -> int:
@@ -502,7 +510,8 @@ def clip(c: Candidate, session: requests.Session, work: Path) -> Article | None:
     words = len(re.findall(r"\w+", result.body))
     if words < MIN_WORDS:
         return None
-    return Article(c, result, words)
+    from .cover import lead_image_url
+    return Article(c, result, words, image_url=lead_image_url(html, final))
 
 
 def choose(order: list[Candidate], minutes: int, fetch, report=print, *, longest: int = 0,
@@ -819,6 +828,37 @@ def find_manifest(pdf_subject: str) -> dict | None:
     return data
 
 
+def _reading_time(minutes: int) -> str:
+    if minutes < 90:
+        return f"{minutes} min"
+    hours = round(minutes / 30) / 2
+    return f"about {hours:g} hours"
+
+
+def make_cover(edition: Edition, articles: list[Article], day: dt.date, session, work: Path,
+               device, report=print) -> Path:
+    """The cover page (Typst) in work/cover; see cover.py."""
+    from . import cover
+    total = sum(a.minutes for a in articles)
+    sittings = len(split_sittings(articles, edition.sitting_minutes)) if edition.sitting_minutes else 0
+    right = f"{len(articles)} articles · "
+    right += f"{sittings} sittings · {_reading_time(total)}" if sittings > 1 else _reading_time(total)
+    left = (day.strftime("%B %Y") if edition.schedule.lower().startswith("monthly")
+            else day.strftime("%A, %B %-d, %Y"))
+    kind = edition.cover if edition.cover != "auto" else ("mosaic" if sittings > 1 else "collage")
+    pics = cover.fetch_pictures([a.image_url for a in articles], session, report)
+    stories = [cover.Story(a.clip.title, a.candidate.source.name if not a.candidate.queued
+                           else urlparse(a.clip.url).netloc.removeprefix("www."), a.minutes)
+               for a in articles]
+    typ = cover.build(kind, edition.title, cover.colour_for(edition.id, edition.colour), left, right,
+                      stories, pics, work / "cover", device)
+    path = work / "cover" / "cover.typ"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(typ)
+    report(f"  cover: {kind}, {len(pics)} pictures")
+    return path.resolve()
+
+
 @dataclass
 class Made:
     pdf: Path
@@ -872,11 +912,18 @@ def make(edition: Edition, cat: Catalog, cfg, work: Path, *, translate: str | No
     name = doc_name(edition, day)
     title = f"{edition.title} Paper — {day.strftime('%a %b %-d, %Y')}"
     body = bundle_markdown(articles, notice=notice, sitting=edition.sitting_minutes)
-    doc = render.Doc(title=title, body=body,
-                     resource_dir=work, subject=f"rmsend-paper:{name}")
+    device = devices.get(cfg.device)
+    cover_file = None
+    if edition.cover != "off":
+        try:
+            cover_file = make_cover(edition, articles, day, session, work, device, report)
+        except Exception as exc:  # noqa: BLE001 - a paper without a cover beats no paper
+            report(f"! no cover ({exc})")
+    doc = render.Doc(title=title, body=body, resource_dir=work,
+                     subject=f"rmsend-paper:{name}", cover_file=cover_file)
     cfg.output_path.mkdir(parents=True, exist_ok=True)
     out = cfg.output_path / f"{name}.pdf"
-    render.to_pdf(doc, out, device=devices.get(cfg.device))
+    render.to_pdf(doc, out, device=device)
     if cfg.ink != "normal":
         tmp = work / "ink.pdf"
         ink.enhance(out, tmp, cfg.ink)

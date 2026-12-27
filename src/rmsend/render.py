@@ -43,6 +43,7 @@ class Doc:
     source: str = ""
     published: str = ""
     subject: str = ""  # PDF metadata only (rmsend pull's key); defaults to source
+    cover_file: Path | None = None  # a Typst page put before everything (paper covers)
 
     @property
     def byline(self) -> str:
@@ -224,6 +225,8 @@ def to_pdf(doc: Doc, out: Path, *, notes_margin: bool = False,
                 cmd += ["-V", f"byline={_typst_text(doc.byline)}"]
             if doc.source:
                 cmd += ["-V", f"source={_typst_str(doc.source)}"]
+            if doc.cover_file:
+                cmd += ["-V", f"cover-file={_typst_str(str(doc.cover_file))}"]
             _run(cmd, "pandoc")
             _auto_table_columns(src_typ)
             try:

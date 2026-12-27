@@ -60,6 +60,9 @@ $endif$
   if natural.width > size.width { box(width: size.width, image(it.source, width: 100%)) } else { it }
 })
 
+$if(cover-file)$
+#include "$cover-file$"
+$endif$
 #block(width: 100%, below: 0.9em)[
   #set par(justify: false)
   #text(size: 1.5em, weight: "bold", hyphenate: false)[$title$]

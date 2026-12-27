@@ -353,11 +353,14 @@ def test_make_builds_bundle_and_manifest(fake_feed, tmp_path):
     assert out.name == "T Paper - 2026-12-26.pdf" and len(arts) == 2
     doc = pymupdf.open(out)
     assert doc.metadata["subject"] == "rmsend-paper:T Paper - 2026-12-26"
-    first = doc[0].get_text()
-    assert "Contents" in first and "Alpha story" in first and "300 points on HN" in first
+    cover = doc[0].get_text()  # no pictures in the fake feed: a cover of headlines
+    assert "Saturday, December 26, 2026" in cover and "2 articles" in cover
+    assert "Alpha story" in cover
+    contents = doc[1].get_text()
+    assert "Contents" in contents and "Alpha story" in contents and "300 points on HN" in contents
     manifest = paper.find_manifest(doc.metadata["subject"])
     a, b = manifest["articles"]
-    assert a["first_page"] == 1 and b["first_page"] == a["last_page"] + 1
+    assert a["first_page"] == 2 and b["first_page"] == a["last_page"] + 1
     assert b["last_page"] == doc.page_count - 1
     assert "Beta story" in doc[b["first_page"]].get_text()
     assert "daily-paper" in a["note"] and "source: \"https://one/alpha\"" in a["note"]
@@ -387,7 +390,7 @@ def test_cli_due_makes_scheduled_editions_once(fake_feed, monkeypatch):
     fake_feed.editions["t"].schedule = "daily 00:00"
     monkeypatch.setattr(paper, "load_catalog", lambda user=None: fake_feed)
     sent = []
-    monkeypatch.setattr(cli, "send", lambda f, how, folder: sent.append((f.name, folder)) or "ok")
+    monkeypatch.setattr(cli, "send", lambda f, how, folder, **kw: sent.append((f.name, folder)) or "ok")
     monkeypatch.setattr(paper, "is_due", lambda e, s, now: e.id == "t" and "t" not in s["scheduled"])
     assert cli.main(["paper", "--due", "--cloud"]) == 0
     assert cli.main(["paper", "--due", "--cloud"]) == 0  # already made

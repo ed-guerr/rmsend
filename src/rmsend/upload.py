@@ -86,8 +86,10 @@ def _rmapi(*args: str) -> subprocess.CompletedProcess:
                           timeout=300)
 
 
-def cloud_upload(file: Path, folder: str) -> str:
-    """Upload under a name that is free in `folder`; returns the name used."""
+def cloud_upload(file: Path, folder: str, first_page_cover: bool = False) -> str:
+    """Upload under a name that is free in `folder`; returns the name used.
+    first_page_cover: show page 1 as the document's thumbnail (paper covers),
+    whatever the device's cover setting."""
     if not is_paired():
         raise UploadError("not paired with the reMarkable cloud yet: run `rmsend setup`")
     secure_token()
@@ -103,7 +105,11 @@ def cloud_upload(file: Path, folder: str) -> str:
     with tempfile.TemporaryDirectory(prefix="rmsend-up-") as t:
         candidate = file
         for n in range(2, 50):
-            proc = _rmapi("put", str(candidate), folder)
+            flags = ["--coverpage=1"] if first_page_cover else []
+            proc = _rmapi("put", *flags, str(candidate), folder)
+            if flags and proc.returncode != 0 and "coverpage" in _err(proc):
+                first_page_cover, flags = False, []  # an rmapi without the option
+                proc = _rmapi("put", str(candidate), folder)
             if proc.returncode == 0:
                 return candidate.stem
             if "already exists" not in _err(proc):
