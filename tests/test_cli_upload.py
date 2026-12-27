@@ -116,3 +116,24 @@ def test_ink_option_for_pdfs(tmp_path, one_column_pdf, isolated_config):
     isolated_config.write_text(isolated_config.read_text() + 'ink = "loud"\n')
     with pytest.raises(ValueError, match="ink"):
         config.load(isolated_config)
+
+
+@pytest.mark.parametrize("platform, expected", [
+    ("darwin", "Library/Application Support/rmapi/rmapi.conf"),
+    ("linux", ".config/rmapi/rmapi.conf"),
+])
+def test_rmapi_token_where_rmapi_keeps_it(platform, expected, tmp_path, monkeypatch):
+    """Same order as rmapi's config.ConfigPath: $RMAPI_CONFIG, ~/.rmapi, config dir."""
+    from rmsend import upload
+    monkeypatch.setattr(upload.sys, "platform", platform)
+    monkeypatch.setattr(upload.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.delenv("RMAPI_CONFIG", raising=False)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    assert upload.token_path() == tmp_path / expected
+    if platform == "linux":
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+        assert upload.token_path() == tmp_path / "xdg" / "rmapi" / "rmapi.conf"
+    (tmp_path / ".rmapi").write_text("old")
+    assert upload.token_path() == tmp_path / ".rmapi"
+    monkeypatch.setenv("RMAPI_CONFIG", str(tmp_path / "elsewhere.conf"))
+    assert upload.token_path() == tmp_path / "elsewhere.conf"

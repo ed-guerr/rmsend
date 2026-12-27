@@ -280,17 +280,47 @@ def test_cli_due_makes_scheduled_editions_once(fake_feed, monkeypatch):
 # ------------------------------------------------------------------ launchd
 
 
-def test_schedule_job_and_install(tmp_path, capsys):
-    job = schedule.job()
-    assert job["ProgramArguments"][-2:] == ["paper", "--due"]
-    assert job["StartInterval"] == 1800 and job["RunAtLoad"]
-    assert "/usr/bin" in job["EnvironmentVariables"]["PATH"]
-    assert cli.main(["schedule", "install"]) == 0  # into the test's LaunchAgents folder
-    path = tmp_path / "LaunchAgents" / "com.rmsend.paper.plist"
-    assert plistlib.loads(path.read_bytes())["Label"] == "com.rmsend.paper"
+@pytest.fixture(params=["launchd", "systemd"])
+def scheduler(request, monkeypatch):
+    """Run a test once as macOS (launchd) and once as Linux (systemd)."""
+    monkeypatch.setattr(schedule, "system", lambda: request.param)
+    return request.param
+
+
+def test_schedule_install_and_remove(scheduler, tmp_path, capsys):
+    assert cli.main(["schedule", "install"]) == 0  # into the test's jobs folder
+    jobs = tmp_path / "jobs"
     out = capsys.readouterr().out
-    assert "no edition has a schedule yet" in out
-    assert cli.main(["schedule", "remove"]) == 0 and not path.exists()
+    assert "no edition has a schedule yet" in out and f"job ({scheduler}): installed" in out
+    if scheduler == "launchd":
+        job = plistlib.loads((jobs / "com.rmsend.paper.plist").read_bytes())
+        assert job["Label"] == "com.rmsend.paper" and job["StartInterval"] == 1800
+        assert job["ProgramArguments"][-2:] == ["paper", "--due"] and job["RunAtLoad"]
+        assert "/usr/bin" in job["EnvironmentVariables"]["PATH"]
+    else:
+        service = (jobs / "rmsend-paper.service").read_text()
+        timer = (jobs / "rmsend-paper.timer").read_text()
+        assert "paper --due" in service and "Type=oneshot" in service
+        assert "StandardOutput=append:" in service and "Environment=" in service
+        assert "OnCalendar=*:0/30" in timer and "Persistent=true" in timer
+        assert "WantedBy=timers.target" in timer
+        assert "enable-linger" in out  # the logged-in-only caveat is shown
+    assert cli.main(["schedule", "remove"]) == 0
+    assert not any(jobs.iterdir())
+
+
+def test_systemd_quotes_paths_with_spaces(monkeypatch):
+    monkeypatch.setattr(schedule, "_program", lambda: ["/home/me/My Tools/rmsend"])
+    monkeypatch.setenv("RMSEND_CONFIG", "/home/me/my config.toml")
+    service = schedule.systemd_units()["rmsend-paper.service"]
+    assert 'ExecStart="/home/me/My Tools/rmsend" paper --due' in service
+    assert 'Environment="RMSEND_CONFIG=/home/me/my config.toml"' in service
+
+
+def test_schedule_elsewhere_says_what_to_do(monkeypatch, capsys):
+    monkeypatch.setattr(schedule, "system", lambda: "")
+    assert cli.main(["schedule", "install"]) == 1
+    assert "rmsend paper --due" in capsys.readouterr().err
 
 
 def test_queue_command(capsys):

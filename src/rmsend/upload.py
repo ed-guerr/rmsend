@@ -10,6 +10,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -33,14 +34,24 @@ def rmapi_bin() -> str:
     return path
 
 
+def user_config_dir() -> Path:
+    """Go's os.UserConfigDir, which rmapi uses: ~/Library/Application Support
+    on macOS, $XDG_CONFIG_HOME or ~/.config elsewhere."""
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support"
+    xdg = os.environ.get("XDG_CONFIG_HOME", "")
+    return Path(xdg) if os.path.isabs(xdg) else Path.home() / ".config"
+
+
 def token_path() -> Path:
-    """Where rmapi keeps its login token (mirrors rmapi's config.ConfigPath)."""
+    """Where rmapi keeps its login token (mirrors rmapi's config.ConfigPath):
+    $RMAPI_CONFIG, else ~/.rmapi if it exists, else <config dir>/rmapi/rmapi.conf."""
     if env := os.environ.get("RMAPI_CONFIG"):
         return Path(env).expanduser()
     legacy = Path.home() / ".rmapi"
     if legacy.exists():
         return legacy
-    return Path.home() / "Library" / "Application Support" / "rmapi" / "rmapi.conf"
+    return user_config_dir() / "rmapi" / "rmapi.conf"
 
 
 def is_paired() -> bool:

@@ -53,7 +53,8 @@ class Doc:
 def require(tool: str) -> str:
     path = shutil.which(tool)
     if not path:
-        raise RenderError(f"{tool} is not installed (brew install {tool})")
+        from .system import install_hint
+        raise RenderError(f"{tool} is not installed ({install_hint(tool)})")
     return path
 
 
@@ -172,12 +173,19 @@ def _auto_table_columns(typ: Path) -> None:
         typ.write_text(fixed, encoding="utf-8")
 
 
+DESCENT = 0.3  # deepest descender of the text fonts, as a share of the font size
+
+
 def _page_vars(device: Device, notes_margin: bool) -> list[str]:
     right = device.notes_margin_mm if notes_margin else device.margin_x_mm
     values = {
         "page-width": f"{device.width_mm}mm", "page-height": f"{device.height_mm}mm",
         "margin-left": f"{device.margin_x_mm}mm", "margin-right": f"{right}mm",
-        "margin-top": f"{device.margin_top_mm}mm", "margin-bottom": f"{device.margin_bottom_mm}mm",
+        "margin-top": f"{device.margin_top_mm}mm",
+        # Typst ends the text area at the last line's baseline, so descenders
+        # (g, p, y) hang below the margin: leave room for them above the strip
+        # the device draws its page label in, whatever the font.
+        "margin-bottom": f"{device.margin_bottom_mm}mm + {round(device.font_pt * DESCENT, 2)}pt",
         "font-size": f"{device.font_pt}pt",
     }
     return [arg for k, v in values.items() for arg in ("-V", f"{k}={v}")]

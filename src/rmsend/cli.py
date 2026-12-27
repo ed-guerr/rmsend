@@ -241,8 +241,8 @@ def send(file: Path, how: str, folder: str) -> str:
 
 def doctor() -> int:
     ok = True
-    for tool, hint in (("pandoc", "brew install pandoc"), ("typst", "brew install typst"),
-                       ("rmapi", "see README.md (Installing rmapi)")):
+    from .system import install_hint
+    for tool, hint in ((t, install_hint(t)) for t in ("pandoc", "typst", "rmapi")):
         path = shutil.which(tool)
         print(f"{'ok ' if path else 'MISSING'}  {tool:7} {path or hint}")
         ok &= bool(path)
@@ -396,24 +396,32 @@ def schedule_command(argv: list[str], cfg) -> int:
 
     p = argparse.ArgumentParser(
         prog="rmsend schedule",
-        description="Make papers on time: a launchd job checks every half hour and makes "
-                    "the editions whose schedule (set in the config) has come.")
+        description="Make papers on time: a job (launchd on macOS, a systemd timer on Linux) "
+                    "checks every half hour and makes the editions whose schedule, set in "
+                    "the config, has come.")
     p.add_argument("action", choices=("install", "status", "remove"))
     args = p.parse_args(argv)
     cat = paper.load_catalog(cfg.paper)
     timed = [e for e in cat.editions.values() if e.schedule]
-    if args.action == "install":
-        path = schedule.install()
-        print(f"installed {path}")
-        if not timed:
-            print("no edition has a schedule yet: add one to the config, e.g.\n"
-                  "  [paper.editions.tech]\n  schedule = \"daily 06:00\"")
-    elif args.action == "remove":
-        print("removed" if schedule.remove() else "was not installed")
-        return 0
-    installed = schedule.plist_path().exists()
-    print(f"job: {'installed' if installed else 'not installed'}"
-          + (f", {'running' if schedule.loaded() else 'not loaded'}" if installed else ""))
+    try:
+        if args.action == "install":
+            for path in schedule.install():
+                print(f"installed {path}")
+            for note in schedule.notes():
+                print(f"note: {note}")
+            if not timed:
+                print("no edition has a schedule yet: add one to the config, e.g.\n"
+                      "  [paper.editions.tech]\n  schedule = \"daily 06:00\"")
+        elif args.action == "remove":
+            print("removed" if schedule.remove() else "was not installed")
+            return 0
+        installed = schedule.installed()
+        kind = schedule.system()
+        print(f"job ({kind}): {'installed' if installed else 'not installed'}"
+              + (f", {'running' if schedule.running() else 'not running'}" if installed else ""))
+    except schedule.ScheduleError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     now = dt.datetime.now().astimezone()
     state = paper.load_state()
     for e in timed:

@@ -27,7 +27,10 @@ def test_notes_margin_narrows_the_text(tmp_path):
     body = "word " * 400
     plain = render.to_pdf(_doc(tmp_path, body), tmp_path / "p.pdf")
     wide = render.to_pdf(_doc(tmp_path, body), tmp_path / "w.pdf", notes_margin=True)
-    assert len(pymupdf.open(wide)) > len(pymupdf.open(plain))
+    right = lambda pdf: max(b[2] for b in pymupdf.open(pdf)[0].get_text("blocks"))  # noqa: E731
+    # the text stops well short of where it did (by more than the extra
+    # margin minus the usual one), whatever the font's width
+    assert right(wide) < right(plain) - 30
 
 
 def test_images_brackets_missing_remote_and_webp(tmp_path):

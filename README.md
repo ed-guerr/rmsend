@@ -4,8 +4,9 @@ Send web articles, Markdown notes, PDFs and a daily news paper to a reMarkable
 Paper Pro Move (or Paper Pro), sized to fill its screen, and bring your
 highlights and handwriting back into an Obsidian vault.
 
-Everything runs on your Mac. rmsend only ever **adds** documents to your
-device: it never deletes, moves or overwrites anything there.
+It runs on **macOS and Linux**, and everything runs on your own computer.
+rmsend only ever **adds** documents to your device: it never deletes, moves or
+overwrites anything there.
 
 ## What it's for
 
@@ -41,27 +42,60 @@ device: it never deletes, moves or overwrites anything there.
 
 ## Getting started
 
+### What you need
+
+| | Needed for | macOS | Linux |
+|---|---|---|---|
+| [uv](https://docs.astral.sh/uv/) | installing rmsend (it also installs Python 3.11+ if missing) | `brew install uv` | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
+| [pandoc](https://pandoc.org) 3.1.2+ | articles and notes → PDF | `brew install pandoc` | the release `.deb` / tarball (see below) |
+| [Typst](https://typst.app) | articles and notes → PDF | `brew install typst` | the release tarball (see below) |
+| [Go](https://go.dev) 1.23+ | building rmapi, once | `brew install go` | from [go.dev/dl](https://go.dev/dl/) |
+| [rmapi](https://github.com/ddvk/rmapi) | cloud uploads and `rmsend pull` | built from source (step 2) | built from source (step 2) |
+| a local vision model | handwriting in `pull`, translation in `paper` (optional) | [LM Studio](https://lmstudio.ai) or llama-server | LM Studio or llama-server |
+
+USB uploads need none of rmapi or Go. Making papers on a schedule uses launchd
+on macOS and a systemd user timer on Linux, both already part of the system.
+
 ### 1. Install the tools
 
-You need macOS, [Homebrew](https://brew.sh), [uv](https://docs.astral.sh/uv/)
-and these tools:
+**macOS** (with [Homebrew](https://brew.sh)):
 
 ```
-brew install pandoc typst go
+brew install uv pandoc typst go
+```
+
+**Linux** (Debian/Ubuntu shown; other distributions alike). Distribution
+packages of pandoc are often older than 3.1.2, the first with Typst output,
+and their Go is often older than 1.23, so take the releases:
+
+```
+curl -LsSf https://astral.sh/uv/install.sh | sh
+arch=$(dpkg --print-architecture)              # amd64 or arm64
+curl -fLO https://github.com/jgm/pandoc/releases/download/3.15/pandoc-3.15-1-$arch.deb
+sudo apt install ./pandoc-3.15-1-$arch.deb
+t=$([ "$arch" = arm64 ] && echo aarch64 || echo x86_64)
+curl -fL https://github.com/typst/typst/releases/download/v0.15.1/typst-$t-unknown-linux-musl.tar.xz | tar -xJ
+mkdir -p ~/.local/bin && mv typst-*/typst ~/.local/bin/
+# Go: download from https://go.dev/dl/ and follow its install steps
+```
+
+Make sure `~/.local/bin` is on your `PATH` (uv and rmsend install there).
+
+**Then rmsend itself** (both systems):
+
+```
 git clone <this repository> rmsend && cd rmsend
 uv tool install --editable .
 ```
 
-- **pandoc** and **Typst** turn articles and notes into PDFs.
-- **Go** is needed only to build rmapi, below.
-- `uv tool install --editable .` puts the `rmsend` command on your PATH. Code
-  changes take effect right away. New dependencies don't: after an update that
-  adds one, run `uv tool install --editable . --reinstall`.
+`uv tool install --editable .` puts the `rmsend` command on your PATH. Code
+changes take effect right away. New dependencies don't: after an update that
+adds one, run `uv tool install --editable . --reinstall`.
 
 ### 2. Install rmapi (for cloud uploads)
 
-[rmapi](https://github.com/ddvk/rmapi) talks to the reMarkable cloud. There's
-no Homebrew formula, so build the pinned, reviewed release:
+[rmapi](https://github.com/ddvk/rmapi) talks to the reMarkable cloud. Build
+the pinned, reviewed release (same on both systems):
 
 ```
 git clone https://github.com/ddvk/rmapi.git vendor/rmapi   # inside the rmsend clone
@@ -388,7 +422,7 @@ To translate, set it on the edition (`translate = "en"`) or for one run
 | `bilingual` | each paragraph, with its English under it as a quote; the English title under the original |
 
 Translation uses your **local** model (the same server as handwriting
-recognition, `ocr_url`), so nothing leaves your Mac. It takes about a minute
+recognition, `ocr_url`), so nothing leaves your computer. It takes about a minute
 per article. If the model isn't running, the articles come untranslated, with
 a note at the top saying so.
 
@@ -413,26 +447,32 @@ rmsend schedule remove    # turn it off
 ```
 
 Schedule formats: `daily 06:00`, `weekdays 06:30`, `weekends 08:00`, or days
-separated by commas: `mon,thu 07:00`. Times are your Mac's local time, 24-hour.
+separated by commas: `mon,thu 07:00`. Times are your computer's local time, 24-hour.
 
 How it behaves:
 
-- `install` adds a macOS launchd job (`~/Library/LaunchAgents/com.rmsend.paper.plist`)
-  that runs `rmsend paper --due` every half hour, at login and after the Mac
-  wakes. `--due` makes only the editions whose time has passed since they were
-  last made.
+- `install` sets up a job with the system's own scheduler that runs
+  `rmsend paper --due` every half hour, and at login, after waking or after
+  booting. `--due` makes only the editions whose time has passed since they
+  were last made.
+  - **macOS:** a launchd job, `~/Library/LaunchAgents/com.rmsend.paper.plist`.
+  - **Linux:** a systemd user timer and service,
+    `~/.config/systemd/user/rmsend-paper.timer` and `.service` (see them with
+    `systemctl --user list-timers`). systemd runs user timers only while you're
+    logged in; on a server or a machine you don't stay logged in to, run
+    `loginctl enable-linger $USER` once so it runs anyway.
 - **Changing a time** is just editing the config; no reinstall needed.
-- **Mac asleep at 6:00?** The paper is made when it wakes. Several missed days
-  make one paper, not several.
+- **Computer asleep at 6:00?** The paper is made when it wakes. Several
+  missed days make one paper, not several.
 - **Offline?** A failed run is tried again at the next check.
 - **Just turned it on in the evening?** An edition that has never been made
   waits for its next time instead of arriving at once.
-- **Mac shut down?** Nothing is made. Nothing runs in the cloud, which keeps
-  your reMarkable login on your Mac. The device doesn't need to be awake: the
-  paper waits in the cloud until it syncs.
+- **Computer off?** Nothing is made. Nothing runs in the cloud, which keeps
+  your reMarkable login on your computer. The device doesn't need to be awake:
+  the paper waits in the cloud until it syncs.
 - Output goes to `~/.local/state/rmsend/paper.log` (`rmsend schedule status`
   shows the end of it).
-- The job doesn't see your shell's environment (`~/.zshrc`). If your local
+- The job doesn't see your shell's environment (`~/.zshrc`, `~/.bashrc`). If your local
   model needs a token (`LM_API_TOKEN`), scheduled translation won't have it:
   translate those editions by hand, or use a model server without a token.
 
@@ -506,7 +546,7 @@ unchanged pages aren't read again; if the model is offline, the note says
 
 ### The local vision model
 
-Handwriting is read by an OpenAI-compatible model server on your Mac; nothing
+Handwriting is read by an OpenAI-compatible model server on your computer; nothing
 is sent anywhere else. Set `ocr_url` (and optionally `ocr_model`) in the config.
 
 - **LM Studio** (default, `http://127.0.0.1:1234/v1`): load a vision model such
@@ -649,7 +689,8 @@ min_points = 400
 | `RMSEND_STATE` | where `pull` keeps its state file; the paper's state goes next to it |
 | `LM_API_TOKEN` | the local model's token, if it needs one (the name is set by `ocr_api_key_env`) |
 | `RMAPI_CONFIG` | where rmapi keeps its login token |
-| `RMSEND_LAUNCH_AGENTS` | for tests: write the schedule job here and never call `launchctl` |
+| `XDG_CONFIG_HOME` | Linux: where rmapi's token and the systemd units go (default `~/.config`) |
+| `RMSEND_SCHEDULE_DIR` | for tests: write the schedule's job files here and never call `launchctl` or `systemctl` |
 
 ---
 
@@ -681,8 +722,9 @@ Every command takes `-h` for its help.
 | `~/.local/state/rmsend/paper.json` | links already sent, your queue, schedule results |
 | `~/.local/state/rmsend/papers/` | each paper's article copies, for `pull` (kept 90 days) |
 | `~/.local/state/rmsend/paper.log` | the schedule's output |
-| `~/Library/LaunchAgents/com.rmsend.paper.plist` | the schedule's job (after `rmsend schedule install`) |
-| `~/Library/Application Support/rmapi/rmapi.conf` | rmapi's cloud login token |
+| `~/Library/LaunchAgents/com.rmsend.paper.plist` (macOS) | the schedule's job (after `rmsend schedule install`) |
+| `~/.config/systemd/user/rmsend-paper.timer` and `.service` (Linux) | the schedule's job |
+| `~/Library/Application Support/rmapi/rmapi.conf` (macOS), `~/.config/rmapi/rmapi.conf` (Linux) | rmapi's cloud login token (or `~/.rmapi` if that exists, or `$RMAPI_CONFIG`) |
 
 ---
 
@@ -704,12 +746,12 @@ One page fills the screen, so text shows at its printed size. `--reflow` and
   `rm`, `mv`, `put --force` or `put --content-only` (a test checks this).
   `pull` only reads (`find`, `ls`, `get`). A bug can't delete or overwrite
   anything on your device.
-- **Your login token** (`~/Library/Application Support/rmapi/rmapi.conf`) is
-  kept readable only by you (mode 600). **Anyone with that file can read and
+- **Your login token** (`~/Library/Application Support/rmapi/rmapi.conf` on
+  macOS, `~/.config/rmapi/rmapi.conf` on Linux) is kept readable only by you (mode 600). **Anyone with that file can read and
   delete everything in your reMarkable cloud.** Never copy it into a repo. If
   it leaks, remove the device at my.remarkable.com and the token stops working.
 - **Local only.** Handwriting recognition and translation use a model on your
-  Mac. The schedule runs on your Mac, not in the cloud.
+  computer. The schedule runs on your computer, not in the cloud.
 - **rmapi v0.0.35 was reviewed** (2026-12-25): its hard-coded hosts are all
   reMarkable's (`internal.cloud.remarkable.com`,
   `webapp-prod.cloud.remarkable.engineering`,
@@ -736,13 +778,17 @@ One page fills the screen, so text shows at its printed size. `--reflow` and
 | A `--sideways` page "sent cropped" | a check failed for that page, so it was sent whole instead of cut wrong |
 | Handwriting "not transcribed" | start LM Studio or llama-server (`rmsend doctor` shows whether it's reachable), then `rmsend pull` again |
 | A paper says "Not translated" | the local model wasn't running when it was made |
-| A scheduled paper didn't come | `rmsend schedule status` (was the Mac on? see the log) |
+| A scheduled paper didn't come | `rmsend schedule status` (was the computer on? see the log). Linux: were you logged in? (`loginctl enable-linger $USER`) |
+| Linux: `pandoc` fails on Typst output | your pandoc is older than 3.1.2; install the release `.deb` / tarball |
 | "unknown setting" or "unknown source" | a typo in the config; the message names it |
 
 ---
 
 ## Known limits
 
+- Linux support is tested in Docker (Ubuntu 24.04 on arm64: the test suite,
+  sending, papers, and the schedule under real systemd), not yet on a Linux
+  desktop with a device attached.
 - Reflowed pages drop the PDF's links. Cropped pages keep web links.
 - Full-width parts of a two-column paper (title block, wide figures) are scaled
   down to the column width. Pinch to zoom.
@@ -761,17 +807,25 @@ One page fills the screen, so text shows at its printed size. `--reflow` and
 uv run pytest
 ```
 
-- Tests never touch your config, vault, state or launchd: `tests/conftest.py`
-  points `RMSEND_CONFIG`, `RMSEND_STATE` and `RMSEND_LAUNCH_AGENTS` at a
+- Tests never touch your config, vault, state or scheduler: `tests/conftest.py`
+  points `RMSEND_CONFIG`, `RMSEND_STATE` and `RMSEND_SCHEDULE_DIR` at a
   temporary folder. Feeds and web pages are faked, so tests need no network.
   The device fixtures are real Move files with the handwriting replaced by
   synthetic strokes.
+- **On Linux**, with Docker, following the Linux install steps above:
+  ```
+  docker build -f tests/linux/Dockerfile -t rmsend-linux .
+  docker run --rm rmsend-linux                 # the test suite
+  docker run --rm -it rmsend-linux bash        # try commands by hand
+  ```
+  `tests/linux/Dockerfile.systemd` adds a running systemd, to try
+  `rmsend schedule` for real (its header has the commands).
 - Layout of the code (`src/rmsend/`): `cli.py` (commands), `webclip.py`
   (article extraction; started as a copy of the author's web-clipping script
   from another project), `render.py` + `templates/page.typ` (pandoc → Typst
   PDFs), `pdftools.py` (crop, reflow, sideways and their checks), `ink.py` +
   `figures.py` (contrast), `paper.py` + `sources/` (daily paper),
-  `schedule.py` (launchd), `pull.py` + `rmdoc.py` + `marks.py` + `ocr.py`
+  `schedule.py` (launchd / systemd), `system.py` (install hints per system), `pull.py` + `rmdoc.py` + `marks.py` + `ocr.py`
   (pulling notes back), `upload.py` (cloud and USB), `config.py`, `devices.py`.
 - Reflow and sideways are written with PyMuPDF rather than k2pdfopt: the
   k2pdfopt download sits behind a captcha with no published checksums, and

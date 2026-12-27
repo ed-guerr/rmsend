@@ -1,10 +1,17 @@
-"""rmsend schedule: make daily papers on time with a macOS launchd job.
+"""rmsend schedule: make daily papers on time, with the system's own scheduler.
 
-The job runs `rmsend paper --due` every half hour (and when you log in or the
-Mac wakes); that makes only the editions whose scheduled time has passed since
-they were last made. When each edition comes is set in the config
-([paper.editions.NAME] schedule = "daily 06:00"), so changing a time needs no
-reinstall. Nothing runs in the cloud: a Mac that is shut down makes nothing.
+- macOS: a launchd job (~/Library/LaunchAgents/com.rmsend.paper.plist).
+- Linux: a systemd user timer and service (~/.config/systemd/user/rmsend-paper.*).
+
+Either one runs `rmsend paper --due` every half hour (and at login, after
+waking or booting); that makes only the editions whose scheduled time has
+passed since they were last made. When each edition comes is set in the
+config ([paper.editions.NAME] schedule = "daily 06:00"), so changing a time
+needs no reinstall. Nothing runs in the cloud: a computer that is off makes
+nothing.
+
+With RMSEND_SCHEDULE_DIR set (tests, trials) the job files are written there
+and launchctl / systemctl are never called.
 """
 
 from __future__ import annotations
@@ -16,16 +23,49 @@ import subprocess
 import sys
 from pathlib import Path
 
-LABEL = "com.rmsend.paper"
-INTERVAL = 1800  # seconds between checks
+LABEL = "com.rmsend.paper"          # launchd
+UNIT = "rmsend-paper"               # systemd
+INTERVAL = 1800                     # seconds between checks
+OVERRIDE = "RMSEND_SCHEDULE_DIR"
 
 
-def agents_dir() -> Path:
-    return Path(os.environ.get("RMSEND_LAUNCH_AGENTS", "~/Library/LaunchAgents")).expanduser()
+class ScheduleError(RuntimeError):
+    pass
 
 
-def plist_path() -> Path:
-    return agents_dir() / f"{LABEL}.plist"
+def system() -> str:
+    """launchd, systemd, or "" where neither is supported."""
+    if sys.platform == "darwin":
+        return "launchd"
+    if sys.platform.startswith("linux"):
+        return "systemd"
+    return ""
+
+
+def _require_system() -> str:
+    kind = system()
+    if not kind:
+        raise ScheduleError(
+            "rmsend schedule supports macOS (launchd) and Linux (systemd). Elsewhere, have "
+            "your own scheduler run `rmsend paper --due` every half hour.")
+    return kind
+
+
+def jobs_dir() -> Path:
+    if os.environ.get(OVERRIDE):
+        return Path(os.environ[OVERRIDE]).expanduser()
+    if system() == "launchd":
+        return Path.home() / "Library" / "LaunchAgents"
+    xdg = os.environ.get("XDG_CONFIG_HOME", "")
+    base = Path(xdg) if os.path.isabs(xdg) else Path.home() / ".config"
+    return base / "systemd" / "user"
+
+
+def job_paths() -> list[Path]:
+    d = jobs_dir()
+    if _require_system() == "launchd":
+        return [d / f"{LABEL}.plist"]
+    return [d / f"{UNIT}.service", d / f"{UNIT}.timer"]
 
 
 def log_path() -> Path:
@@ -40,29 +80,30 @@ def _program() -> list[str]:
     return [sys.executable, "-m", "rmsend.cli"]
 
 
-def _path_env() -> str:
-    """launchd jobs get a bare PATH: give it the folders of the tools rmsend
-    runs (pandoc, typst, rmapi), wherever they are installed."""
+def _environment() -> dict[str, str]:
+    """Scheduled jobs get a bare PATH: give them the folders of the tools
+    rmsend runs (pandoc, typst, rmapi), wherever they are installed, and a
+    non-default config or token location if one is in use."""
     dirs = []
     for tool in ("pandoc", "typst", "rmapi", "rmsend"):
         if found := shutil.which(tool):
             dirs.append(str(Path(found).parent))
     dirs += ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
-    return ":".join(dict.fromkeys(dirs))
-
-
-def job() -> dict:
-    env = {"PATH": _path_env()}
-    for name in ("RMSEND_CONFIG", "RMSEND_STATE", "RMAPI_CONFIG"):
-        if os.environ.get(name):  # a non-default config or token location
+    env = {"PATH": ":".join(dict.fromkeys(dirs))}
+    for name in ("RMSEND_CONFIG", "RMSEND_STATE", "RMAPI_CONFIG", "XDG_CONFIG_HOME"):
+        if os.environ.get(name):
             env[name] = os.environ[name]
+    return env
+
+
+def launchd_job() -> dict:
     log = str(log_path())
     return {
         "Label": LABEL,
         "ProgramArguments": [*_program(), "paper", "--due"],
         "StartInterval": INTERVAL,
         "RunAtLoad": True,
-        "EnvironmentVariables": env,
+        "EnvironmentVariables": _environment(),
         "StandardOutPath": log,
         "StandardErrorPath": log,
         "ProcessType": "Background",
@@ -70,42 +111,113 @@ def job() -> dict:
     }
 
 
-def _launchctl(*args: str) -> subprocess.CompletedProcess:
-    if "RMSEND_LAUNCH_AGENTS" in os.environ:  # a test or trial folder: never touch launchd
-        return subprocess.CompletedProcess(["launchctl", *args], 1, "", "launchd not used")
-    return subprocess.run(["launchctl", *args], capture_output=True, text=True)
+def _quote(arg: str) -> str:
+    """A word in a systemd command line or setting (spaces and quotes escaped)."""
+    if arg and not any(c in arg for c in ' "\'\\$%;'):
+        return arg
+    return '"' + arg.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$") + '"'
+
+
+def systemd_units() -> dict[str, str]:
+    log = str(log_path())
+    command = " ".join(_quote(a) for a in [*_program(), "paper", "--due"])
+    env = "\n".join(f"Environment={_quote(f'{k}={v}')}" for k, v in _environment().items())
+    service = f"""[Unit]
+Description=rmsend: make the daily papers that are due
+
+[Service]
+Type=oneshot
+ExecStart={command}
+{env}
+StandardOutput=append:{log}
+StandardError=append:{log}
+Nice=10
+IOSchedulingClass=idle
+"""
+    timer = f"""[Unit]
+Description=rmsend: check for due papers every half hour
+
+[Timer]
+OnStartupSec=2min
+OnCalendar=*:0/{INTERVAL // 60}
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+"""
+    return {f"{UNIT}.service": service, f"{UNIT}.timer": timer}
+
+
+def _run(*cmd: str) -> subprocess.CompletedProcess:
+    if os.environ.get(OVERRIDE):  # a test or trial folder: never touch the real scheduler
+        return subprocess.CompletedProcess(list(cmd), 1, "", "scheduler not used")
+    try:
+        return subprocess.run(list(cmd), capture_output=True, text=True)
+    except FileNotFoundError as exc:
+        return subprocess.CompletedProcess(list(cmd), 127, "", str(exc))
 
 
 def _domain() -> str:
     return f"gui/{os.getuid()}"
 
 
-def install(*, load: bool = True) -> Path:
-    path = plist_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
+def install() -> list[Path]:
+    kind = _require_system()
+    folder = jobs_dir()
+    folder.mkdir(parents=True, exist_ok=True)
     log_path().parent.mkdir(parents=True, exist_ok=True)
-    with path.open("wb") as fh:
-        plistlib.dump(job(), fh)
-    if load:
-        _launchctl("bootout", f"{_domain()}/{LABEL}")  # an older copy, if loaded
-        proc = _launchctl("bootstrap", _domain(), str(path))
-        if proc.returncode != 0 and "RMSEND_LAUNCH_AGENTS" not in os.environ:
-            raise RuntimeError(f"launchctl could not load {path}: {proc.stderr.strip()}")
-    return path
+    if kind == "launchd":
+        path = folder / f"{LABEL}.plist"
+        with path.open("wb") as fh:
+            plistlib.dump(launchd_job(), fh)
+        written = [path]
+        _run("launchctl", "bootout", f"{_domain()}/{LABEL}")  # an older copy, if loaded
+        proc = _run("launchctl", "bootstrap", _domain(), str(path))
+    else:
+        written = []
+        for name, text in systemd_units().items():
+            (folder / name).write_text(text, encoding="utf-8")
+            written.append(folder / name)
+        _run("systemctl", "--user", "daemon-reload")
+        proc = _run("systemctl", "--user", "enable", "--now", f"{UNIT}.timer")
+    if proc.returncode != 0 and not os.environ.get(OVERRIDE):
+        raise ScheduleError(f"the job files are written, but {proc.args[0]} could not start "
+                            f"them: {proc.stderr.strip()}")
+    return written
 
 
-def remove(*, unload: bool = True) -> bool:
-    path = plist_path()
-    if unload:
-        _launchctl("bootout", f"{_domain()}/{LABEL}")
-    if path.exists():
-        path.unlink()
-        return True
-    return False
+def remove() -> bool:
+    kind = _require_system()
+    if kind == "launchd":
+        _run("launchctl", "bootout", f"{_domain()}/{LABEL}")
+    else:
+        _run("systemctl", "--user", "disable", "--now", f"{UNIT}.timer")
+    found = False
+    for path in job_paths():
+        if path.exists():
+            path.unlink()
+            found = True
+    if kind == "systemd" and found:
+        _run("systemctl", "--user", "daemon-reload")
+    return found
 
 
-def loaded() -> bool:
-    return _launchctl("print", f"{_domain()}/{LABEL}").returncode == 0
+def installed() -> bool:
+    return all(p.exists() for p in job_paths())
+
+
+def running() -> bool:
+    if _require_system() == "launchd":
+        return _run("launchctl", "print", f"{_domain()}/{LABEL}").returncode == 0
+    return _run("systemctl", "--user", "is-active", "--quiet", f"{UNIT}.timer").returncode == 0
+
+
+def notes() -> list[str]:
+    """Things worth knowing after installing, for this system."""
+    if system() == "systemd":
+        return ["systemd runs user timers only while you're logged in. To make papers when "
+                "you're not (on a server, say): loginctl enable-linger $USER"]
+    return []
 
 
 def last_log_lines(n: int = 8) -> list[str]:
