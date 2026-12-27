@@ -4,3 +4,6 @@ __pycache__/
 .pytest_cache/
 vendor/
 tests/out/
+.DS_Store
+dist/
+build/

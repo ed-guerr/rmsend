@@ -171,3 +171,32 @@ def test_highlight_colours():
     doc = rmdoc.load(ARTICLE)
     hl = next(p for p in doc.pages if p.has_marks).glyph_highlights[0]
     assert hl.hex.startswith("#") and len(hl.hex) == 7
+
+
+def test_paper_highlights_go_to_their_article(puller, tmp_path, monkeypatch):
+    """A daily paper: the highlight on page 6 belongs to the second article,
+    whose note is made from the copy kept with the paper."""
+    folder = tmp_path / "paper"
+    (folder / "attachments").mkdir(parents=True)
+    (folder / "attachments" / "pic-1.jpg").write_bytes(b"jpeg")
+    (folder / "attachments" / "unused.jpg").write_bytes(b"jpeg")
+    note_b = ('---\ntitle: "Second"\nsource: "https://b.example/2"\ntags:\n  - "daily-paper"\n---\n'
+              f"Intro.\n\n![](attachments/pic-1.jpg)\n\n{HIGHLIGHT} and more.\n")
+    manifest = {"name": "Tech Paper - 2026-12-26", "folder": str(folder), "articles": [
+        {"title": "First", "url": "https://a.example/1", "first_page": 0, "last_page": 3,
+         "note": "---\ntitle: First\n---\nA\n"},
+        {"title": "Second", "url": "https://b.example/2", "first_page": 4, "last_page": 9,
+         "note": note_b}]}
+    monkeypatch.setattr(pull, "paper_manifest", lambda doc: manifest)
+    puller.process(ARTICLE, "/Daily/Tech Paper - 2026-12-26")
+    articles = tmp_path / "articles"
+    assert sorted(p.name for p in articles.glob("*.md")) == ["Second.md"]
+    text = (articles / "Second.md").read_text()
+    assert 'remarkable_paper: "Tech Paper - 2026-12-26"' in text
+    assert "### Page 6" in text and f"> {HIGHLIGHT}" in text
+    assert '<mark class="rmsend"' in text  # highlighted in the article text too
+    assert (articles / "attachments" / "pic-1.jpg").exists()
+    assert not (articles / "attachments" / "unused.jpg").exists()
+    # pulling again updates the same note
+    puller.process(ARTICLE, "/Daily/Tech Paper - 2026-12-26")
+    assert sorted(p.name for p in articles.glob("*.md")) == ["Second.md"]

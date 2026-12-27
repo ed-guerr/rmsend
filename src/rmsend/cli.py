@@ -20,6 +20,9 @@ rmsend URL|FILE [URL|FILE ...] [options]
 rmsend setup      pair with the reMarkable cloud (once)
 rmsend doctor     check that everything rmsend needs is installed
 rmsend pull       bring highlights and handwriting back into the vault
+rmsend paper [EDITION]   today's bundle of news articles (see rmsend paper -h)
+rmsend queue URL  save an article for the next paper
+rmsend schedule install|status|remove   make papers on time (macOS)
 """
 
 
@@ -277,6 +280,155 @@ def pull_command(argv: list[str], cfg) -> int:
         return 1
 
 
+def _destination(p: argparse.ArgumentParser) -> None:
+    dest = p.add_mutually_exclusive_group()
+    dest.add_argument("--cloud", dest="upload", action="store_const", const="cloud",
+                      help="upload through the reMarkable cloud (default)")
+    dest.add_argument("--usb", dest="upload", action="store_const", const="usb",
+                      help="upload over USB")
+    dest.add_argument("--no-upload", dest="upload", action="store_const", const="none",
+                      help="only make the file (articles are not marked as sent)")
+    p.add_argument("-f", "--folder", help="device folder for cloud uploads")
+
+
+def paper_command(argv: list[str], cfg) -> int:
+    import datetime as dt
+
+    from . import paper
+
+    p = argparse.ArgumentParser(
+        prog="rmsend paper",
+        description="Make a bundle of today's articles from news feeds and send it.",
+        epilog="Editions and sources: rmsend paper --list. Configure them under [paper] "
+               f"in {config_mod.CONFIG_PATH}.")
+    p.add_argument("editions", nargs="*", metavar="EDITION",
+                   help="tech, world, india, mexico or your own; join with + (tech+mexico)")
+    p.add_argument("--minutes", type=int, help="reading time to fill (default: the edition's)")
+    p.add_argument("--translate", choices=("off", "en", "bilingual"),
+                   help="non-English articles: keep (off), English, or both, paragraph by "
+                        "paragraph (uses the local model)")
+    p.add_argument("--list", action="store_true", help="show editions and sources")
+    p.add_argument("--due", action="store_true",
+                   help="make the scheduled editions that are due (what `rmsend schedule` runs)")
+    _destination(p)
+    args = p.parse_args(argv)
+    cat = paper.load_catalog(cfg.paper)
+    if args.list:
+        paper.describe(cat)
+        return 0
+    how = args.upload or cfg.upload
+    folder = args.folder or cat.settings.folder
+
+    def run(edition) -> tuple[bool, str]:
+        print(f"{edition.title} paper")
+        with tempfile.TemporaryDirectory(prefix="rmsend-paper-") as t:
+            try:
+                made = paper.make(edition, cat, cfg, Path(t), translate=args.translate,
+                                  minutes=args.minutes, report=lambda m: print(f"  {m}"))
+                if made is None:
+                    print("  nothing new to read")
+                    return True, "nothing new"
+                out, articles = made
+                print(f"  file: {out}")
+                print(f"  {send(out, how, folder)}")
+            except (requests.RequestException, ValueError, render.RenderError,
+                    upload.UploadError, RuntimeError, OSError) as exc:
+                print(f"  error: {exc}", file=sys.stderr)
+                return False, str(exc)
+        if how != "none":
+            paper.mark_sent(articles, edition)
+        return True, f"{len(articles)} articles"
+
+    if not args.due:
+        ok, _ = run(paper.combine(cat, args.editions))
+        return 0 if ok else 1
+
+    now = dt.datetime.now().astimezone()
+    state = paper.load_state()
+    due = [e for e in cat.editions.values() if paper.is_due(e, state, now)]
+    failed = 0
+    for edition in due:
+        print(f"--- {now:%Y-%m-%d %H:%M} scheduled: {edition.id}")
+        ok, message = run(edition)
+        state = paper.load_state()  # run() saved what was sent
+        state["results"][edition.id] = {"when": now.isoformat(), "ok": ok, "message": message}
+        if ok:  # a failure (offline, say) is tried again at the next check
+            state["scheduled"][edition.id] = now.isoformat()
+        paper.save_state(state)
+        failed += not ok
+    return 1 if failed else 0
+
+
+def queue_command(argv: list[str], cfg) -> int:
+    from . import paper
+
+    p = argparse.ArgumentParser(prog="rmsend queue",
+                                description="Save articles for the next paper.")
+    p.add_argument("urls", nargs="*", metavar="URL")
+    p.add_argument("-e", "--edition", help="only for this edition (default: the next paper made)")
+    p.add_argument("--list", action="store_true", help="show what's saved")
+    p.add_argument("--clear", action="store_true", help="forget everything saved")
+    args = p.parse_args(argv)
+    if args.clear:
+        state = paper.load_state()
+        state["queue"] = []
+        paper.save_state(state)
+        print("queue cleared")
+        return 0
+    if args.urls:
+        n = paper.queue_add(args.urls, args.edition)
+        print(f"saved {n} article(s) for the next paper" + ("" if n == len(args.urls)
+                                                            else " (others already saved)"))
+    if args.list or not args.urls:
+        queue = paper.load_state()["queue"]
+        if not queue:
+            print("nothing saved")
+        for q in queue:
+            only = f" [{q['edition']}]" if q.get("edition") else ""
+            print(f"{q['added']}{only} {q['url']}")
+    return 0
+
+
+def schedule_command(argv: list[str], cfg) -> int:
+    import datetime as dt
+
+    from . import paper, schedule
+
+    p = argparse.ArgumentParser(
+        prog="rmsend schedule",
+        description="Make papers on time: a launchd job checks every half hour and makes "
+                    "the editions whose schedule (set in the config) has come.")
+    p.add_argument("action", choices=("install", "status", "remove"))
+    args = p.parse_args(argv)
+    cat = paper.load_catalog(cfg.paper)
+    timed = [e for e in cat.editions.values() if e.schedule]
+    if args.action == "install":
+        path = schedule.install()
+        print(f"installed {path}")
+        if not timed:
+            print("no edition has a schedule yet: add one to the config, e.g.\n"
+                  "  [paper.editions.tech]\n  schedule = \"daily 06:00\"")
+    elif args.action == "remove":
+        print("removed" if schedule.remove() else "was not installed")
+        return 0
+    installed = schedule.plist_path().exists()
+    print(f"job: {'installed' if installed else 'not installed'}"
+          + (f", {'running' if schedule.loaded() else 'not loaded'}" if installed else ""))
+    now = dt.datetime.now().astimezone()
+    state = paper.load_state()
+    for e in timed:
+        last = state["results"].get(e.id)
+        made = f"last: {last['when'][:16].replace('T', ' ')} {last['message']}" if last else "not made yet"
+        nxt = paper.next_slot(e.schedule, now)
+        print(f"  {e.id:10} {e.schedule:18} next {nxt:%a %b %-d %H:%M} · {made}")
+    if installed:
+        lines = schedule.last_log_lines()
+        if lines:
+            print(f"log ({schedule.log_path()}):")
+            print("\n".join("  " + line for line in lines))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     try:
@@ -290,6 +442,13 @@ def main(argv: list[str] | None = None) -> int:
         return doctor()
     if argv[:1] == ["pull"]:
         return pull_command(argv[1:], cfg)
+    commands = {"paper": paper_command, "queue": queue_command, "schedule": schedule_command}
+    if argv[:1] and argv[0] in commands:
+        try:
+            return commands[argv[0]](argv[1:], cfg)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
 
     args = build_parser().parse_args(argv)
     how = args.upload or cfg.upload

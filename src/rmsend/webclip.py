@@ -1,4 +1,4 @@
-# Copied from the author's web-clipping script on 2026-12-25.
+# Started as a copy of the author's web-clipping script from another project (2026-12-25).
 # This copy is owned by rmsend; the original is left untouched.
 """Clip a web page into an Obsidian-ready Markdown note.
 

@@ -1,0 +1,27 @@
+# Mexico. Feeds checked 2026-12-26. Spanish sources stay in Spanish unless the
+# edition (or the run) asks for translate = "en" or "bilingual".
+# (Animal Político and Proceso refuse automated reading.)
+
+[edition]
+title = "México"
+sources = ["mexico-news-daily", "el-pais-mexico", "el-universal", "la-jornada"]
+minutes = 30
+
+[sources.mexico-news-daily]
+name = "Mexico News Daily"
+url = "https://mexiconewsdaily.com/feed/"
+
+[sources.el-pais-mexico]
+name = "El País México"
+url = "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/mexico/portada/"
+language = "es"
+
+[sources.el-universal]
+name = "El Universal"
+url = "https://www.eluniversal.com.mx/arc/outboundfeeds/rss/?outputType=xml"
+language = "es"
+
+[sources.la-jornada]
+name = "La Jornada"
+url = "https://www.jornada.com.mx/rss/edicion.xml"
+language = "es"

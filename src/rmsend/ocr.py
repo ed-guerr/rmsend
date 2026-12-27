@@ -50,6 +50,21 @@ class Ocr:
         except requests.RequestException:
             return False
 
+    def complete(self, prompt: str, max_tokens: int = 4000) -> str:
+        """A text-only request (used to translate articles)."""
+        body = {"messages": [{"role": "user", "content": prompt}], "temperature": 0,
+                "max_tokens": max_tokens}
+        if self.model:
+            body["model"] = self.model
+        try:
+            r = requests.post(self.url + "/chat/completions", json=body, headers=self.headers,
+                              timeout=self.timeout)
+        except requests.RequestException as exc:
+            raise OcrError(f"local model not reachable at {self.url}: {exc}") from exc
+        if not r.ok:
+            raise OcrError(f"local model error {r.status_code}: {r.text[:300]}")
+        return (r.json()["choices"][0]["message"]["content"] or "").strip()
+
     def read(self, image: Image.Image, prompt: str) -> str:
         image = image.copy()
         image.thumbnail((1600, 1600))  # plenty for handwriting, keeps requests small

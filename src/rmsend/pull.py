@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -116,7 +117,7 @@ def find_note(dirs: list[Path], doc_id: str, sources: list[str]) -> Path | None:
                 text = note.read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError):
                 continue
-            if _front_value(text, "remarkable_id") == doc_id:
+            if doc_id and _front_value(text, "remarkable_id") == doc_id:
                 return note
             if sources and _front_value(text, "source") in sources:
                 return note
@@ -135,6 +136,30 @@ def pdf_sources(doc: rmdoc.RmDoc) -> list[str]:
     if len(pdf):
         found += [l["uri"] for l in pdf[0].get_links() if l.get("uri")]
     return found
+
+
+def paper_manifest(doc: rmdoc.RmDoc) -> dict | None:
+    """The manifest of a daily paper (named in its PDF's subject), if it is one."""
+    from . import paper
+    pdf = doc.pdf_document()
+    if pdf is None:
+        return None
+    return paper.find_manifest((pdf.metadata or {}).get("subject", ""))
+
+
+def _copy_paper_note(article: dict, folder: Path, note: Path) -> None:
+    """Write the article's note as kept with the paper, with its pictures."""
+    note.parent.mkdir(parents=True, exist_ok=True)
+    text = article["note"]
+    src = folder / "attachments"
+    if src.is_dir():
+        dest = note.parent / "attachments"
+        dest.mkdir(exist_ok=True)
+        for f in src.iterdir():
+            if f.name in text or f.name.replace(" ", "%20") in text:
+                if not (dest / f.name).exists():
+                    shutil.copyfile(f, dest / f.name)
+    note.write_text(text, encoding="utf-8")
 
 
 def upsert_block(note: Path, block: str, front: dict[str, str], title: str) -> None:
@@ -225,8 +250,34 @@ class Puller:
 
     def annotated(self, doc: rmdoc.RmDoc, pages: list[rmdoc.Page], entry_path: str) -> Path:
         md_dir = self.cfg.markdown_path or self.cfg.notebooks_path
+        if (manifest := paper_manifest(doc)) is not None:
+            return self.paper(doc, pages, entry_path, manifest, md_dir)
         note = (find_note([md_dir, self.cfg.notebooks_path], doc.id, pdf_sources(doc))
                 or md_dir / f"{_safe(doc.name)}.md")
+        return self.annotate_note(doc, pages, entry_path, note, {"remarkable_id": doc.id},
+                                  doc.name)
+
+    def paper(self, doc: rmdoc.RmDoc, pages: list[rmdoc.Page], entry_path: str,
+              manifest: dict, md_dir: Path) -> Path:
+        """A daily paper: each article you marked gets its own note (made from
+        the copy kept when the paper was built), with only its pages."""
+        last = None
+        for art in manifest["articles"]:
+            mine = [p for p in pages if art["first_page"] <= p.index <= art["last_page"]]
+            if not mine:
+                continue
+            note = find_note([md_dir], "", [art["url"]])
+            if note is None:
+                note = md_dir / webclip.note_filename(art["title"], "article")
+                note = webclip.unique_path(note)
+                _copy_paper_note(art, Path(manifest["folder"]), note)
+            print(f"  {art['title'][:70]}")
+            last = self.annotate_note(doc, mine, entry_path, note,
+                                      {"remarkable_paper": manifest["name"]}, art["title"])
+        return last or md_dir
+
+    def annotate_note(self, doc: rmdoc.RmDoc, pages: list[rmdoc.Page], entry_path: str,
+                      note: Path, front: dict[str, str], title: str) -> Path:
         pdf = doc.pdf_document()
         located: list[tuple[str, float, str]] = []  # (highlight, position, colour) for marks
         parts = [f"## reMarkable annotations", f"*Pulled {date.today().isoformat()} from "
@@ -249,7 +300,7 @@ class Puller:
             if page.pen_lines or (pdf is not None and page.pdf_page is not None):
                 ref = save_image(rmdoc.render_page(doc, page, pdf=pdf), note, doc, page)
                 parts.append(f"![Page {page.index + 1}]({ref})")
-        upsert_block(note, "\n\n".join(parts), {"remarkable_id": doc.id}, doc.name)
+        upsert_block(note, "\n\n".join(parts), front, title)
         text, count = marks.mark(note.read_text(encoding="utf-8"), located)
         note.write_text(text, encoding="utf-8")
         if located:
@@ -259,8 +310,11 @@ class Puller:
     def clear_marks(self, doc: rmdoc.RmDoc) -> None:
         """Everything was erased on the device: unmark the note's text too."""
         md_dir = self.cfg.markdown_path or self.cfg.notebooks_path
-        note = find_note([md_dir, self.cfg.notebooks_path], doc.id, pdf_sources(doc))
-        if note:
+        if (manifest := paper_manifest(doc)) is not None:
+            notes = [find_note([md_dir], "", [a["url"]]) for a in manifest["articles"]]
+        else:
+            notes = [find_note([md_dir, self.cfg.notebooks_path], doc.id, pdf_sources(doc))]
+        for note in filter(None, notes):
             text = note.read_text(encoding="utf-8")
             if marks.OLD_MARK.search(text):
                 note.write_text(marks.unmark(text), encoding="utf-8")

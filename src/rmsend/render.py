@@ -42,6 +42,7 @@ class Doc:
     authors: list[str] = field(default_factory=list)
     source: str = ""
     published: str = ""
+    subject: str = ""  # PDF metadata only (rmsend pull's key); defaults to source
 
     @property
     def byline(self) -> str:
@@ -188,7 +189,7 @@ def _tag_pdf(path: Path, doc: Doc) -> None:
 
     with pymupdf.open(path) as pdf:
         meta = dict(pdf.metadata or {})
-        meta.update({"subject": doc.source, "creator": "rmsend"})
+        meta.update({"subject": doc.subject or doc.source, "creator": "rmsend"})
         pdf.set_metadata(meta)
         pdf.saveIncr()
 

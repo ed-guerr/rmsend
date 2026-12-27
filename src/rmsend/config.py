@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import tomllib
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 CONFIG_PATH = Path(os.environ.get("RMSEND_CONFIG", "~/.config/rmsend/config.toml")).expanduser()
@@ -34,7 +34,8 @@ ink = "vivid"
 # Wider right margin on generated PDFs, for handwritten notes.
 notes_margin = false
 
-# Save each clipped article as Markdown here too ("" to turn off).
+# Save each clipped article as Markdown here too, e.g. a folder in your
+# Obsidian vault ("" to turn off).
 markdown_dir = "~/Documents/rmsend/articles"
 
 # Where generated PDFs and EPUBs are kept.
@@ -51,6 +52,24 @@ ocr_url = "http://127.0.0.1:1234/v1"
 ocr_model = ""
 # Name of the environment variable holding the server's API token, if it needs one.
 ocr_api_key_env = "LM_API_TOKEN"
+
+# --- rmsend paper -----------------------------------------------------------
+# Daily bundles of news articles. Editions tech, world, india and mexico come
+# with rmsend (see `rmsend paper --list`); change them or add your own here.
+# [paper]
+# folder = "/Daily"          # device folder for bundles
+# default = "tech"           # what plain `rmsend paper` makes
+#
+# [paper.editions.tech]
+# schedule = "daily 06:00"   # or "weekdays 06:30", "sat 08:00", "mon,thu 07:00"
+# minutes = 45
+#
+# [paper.editions.mexico]
+# translate = "en"           # "off" (default), "en", or "bilingual"; uses the local model above
+#
+# [paper.sources.my-blog]    # a source of your own
+# name = "My favourite blog"
+# url = "https://example.com/feed.xml"
 '''
 
 
@@ -68,6 +87,7 @@ class Config:
     ocr_url: str = "http://127.0.0.1:1234/v1"
     ocr_model: str = ""
     ocr_api_key_env: str = "LM_API_TOKEN"
+    paper: dict = field(default_factory=dict)  # [paper] section, see paper.py
 
     @property
     def notebooks_path(self) -> Path:
@@ -102,4 +122,9 @@ def load(path: Path | None = None) -> Config:
         raise ValueError(f"{path}: ink must be normal, dark, bold or vivid, not {cfg.ink!r}")
     if cfg.format not in ("pdf", "epub"):
         raise ValueError(f"{path}: format must be pdf or epub, not {cfg.format!r}")
+    from .paper import load_catalog
+    try:
+        load_catalog(cfg.paper)
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
     return cfg

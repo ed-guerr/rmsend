@@ -12,6 +12,9 @@ def isolated_config(tmp_path, monkeypatch):
     cfg.write_text(
         f'upload = "none"\nmarkdown_dir = "{tmp_path / "notes"}"\noutput_dir = "{tmp_path / "out"}"\n')
     monkeypatch.setenv("RMSEND_CONFIG", str(cfg))
+    # State (pull, paper history) and launchd jobs stay in the test's folder too.
+    monkeypatch.setenv("RMSEND_STATE", str(tmp_path / "state" / "pull.json"))
+    monkeypatch.setenv("RMSEND_LAUNCH_AGENTS", str(tmp_path / "LaunchAgents"))
     from rmsend import config
     monkeypatch.setattr(config, "CONFIG_PATH", cfg)
     return cfg

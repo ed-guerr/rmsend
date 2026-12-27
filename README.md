@@ -1,10 +1,10 @@
 # rmsend
 
-Send web articles, Markdown notes and PDFs to a reMarkable Paper Pro Move.
+Send web articles, Markdown notes, PDFs and a daily paper of news to a
+reMarkable Paper Pro Move (or Paper Pro), and bring highlights and handwriting
+back into an Obsidian vault.
 
 ## Quick start
-
-On this Mac, steps 1–2 are already done.
 
 1. Install the tools. See [Installing](#installing): pandoc, Typst, Go, rmapi, then rmsend itself.
 2. Run `rmsend doctor`. pandoc, typst and rmapi should all say `ok`.
@@ -13,9 +13,9 @@ On this Mac, steps 1–2 are already done.
    `/Inbox` on the Move after the next sync.
 5. Optional: change the defaults in `~/.config/rmsend/config.toml` (see [Settings](#settings)).
 
-rmsend is installed in editable mode, so code changes take effect right away.
+Installed in editable mode (as below), code changes take effect right away.
 New dependencies don't: if `rmsend` fails with `ModuleNotFoundError` after an
-update, run `uv tool install --editable ~/Developer/rmsend --reinstall`.
+update, run `uv tool install --editable . --reinstall` in the clone.
 
 ## Usage
 
@@ -32,6 +32,10 @@ rmsend URL --device pro                  # size for the 11.8" Paper Pro instead
 rmsend URL --no-upload                   # just make the file
 rmsend doctor                            # check the setup
 rmsend pull                              # highlights + handwriting → vault
+rmsend paper                             # today's tech news as one PDF → /Daily
+rmsend paper world                       # another edition (tech, world, india, mexico)
+rmsend queue URL                         # save an article for the next paper
+rmsend schedule install                  # make papers on time (macOS)
 ```
 
 Several inputs can go in one command. Each clipped article is also saved as
@@ -117,6 +121,112 @@ thicken their letters (and `vivid` their pictures) too. This uses
 [pikepdf](https://pikepdf.readthedocs.io) to read and rewrite page drawing
 instructions and pictures safely.
 
+## Daily paper (`rmsend paper`)
+
+A bundle of the day's articles from news feeds, as one PDF in `/Daily`: a
+contents page whose entries jump to each article, then the articles, each on
+a new page with its source, author, date, reading time and link (and, for
+Hacker News, the points and a link to the discussion).
+
+```
+rmsend paper                    # the default edition (tech)
+rmsend paper world              # another edition
+rmsend paper tech+mexico        # two editions in one bundle
+rmsend paper india --minutes 20 # a shorter one
+rmsend paper mexico --translate en   # Spanish articles in English (local model)
+rmsend paper --list             # editions and sources
+rmsend queue URL [URL...]       # save articles for the next paper (--list, --clear)
+```
+
+How articles are picked:
+
+- Your saved articles (`rmsend queue`) come first.
+- Then each source in turn, best first: newest for news sites, most points for
+  Hacker News (stories with at least `min_points` in the last day and a half;
+  text-only posts such as Ask HN are left out).
+- Articles fill the edition's reading time (at 230 words a minute). One that
+  would run well over the time left is passed over for a shorter one; each
+  source gives at most `limit` articles (3).
+- Articles already sent never come again, the same story from two sources comes
+  once, and titles matching a `skip` pattern (deals, gift guides...) are left
+  out. Pages that convert to under 200 words (teasers, paywalls) are skipped.
+- Photos are shrunk to the screen's width, and the bundle gets the `ink` of
+  the config like any PDF.
+
+**Editions and sources.** Four editions ship in `src/rmsend/sources/`:
+`tech` (the default), `world`, `india` and `mexico`, each with a pack of
+sources whose feeds were checked to load and convert cleanly (`rmsend paper
+--list` shows the spare ones too, such as Lobsters, Stratechery or Import AI).
+Change or add to them in the config:
+
+```toml
+[paper]
+folder = "/Daily"            # device folder for bundles
+default = "tech"             # what plain `rmsend paper` makes
+
+[paper.editions.tech]        # change a shipped edition: only what you set changes
+schedule = "daily 06:00"
+sources = ["hackernews", "simon-willison", "quanta", "interconnects"]
+
+[paper.editions.weekend]     # an edition of your own
+title = "Weekend"
+sources = ["benedict-evans", "platformer", "one-useful-thing"]
+minutes = 60
+schedule = "sat 08:00"
+
+[paper.editions.mexico]
+translate = "bilingual"      # off (default) | en | bilingual
+skip = ["fútbol"]
+
+[paper.sources.my-blog]      # a source of your own (any RSS or Atom feed)
+name = "A blog I like"
+url = "https://example.com/feed.xml"
+max_age_days = 7             # default 2
+limit = 2                    # most articles per bundle (default 3)
+# language = "es"            # translated when the edition asks
+```
+
+Source settings: `name`, `url`, `kind` (`rss`, or `hackernews` with
+`min_points`), `language`, `max_age_days`, `limit`, `skip` (title patterns).
+Edition settings: `title`, `sources`, `minutes`, `schedule`, `skip`,
+`translate`.
+
+**Translation.** `translate = "en"` (or `--translate en`) turns non-English
+articles into English with the local model from the config (`ocr_url`, the
+one that reads handwriting); `"bilingual"` keeps each paragraph and puts its
+English under it as a quote, and the English title under the original. It runs
+on your Mac, about a minute per article. If the model isn't running, the
+articles come in their own language with a note saying so. The default is
+`off`: articles stay in their language.
+
+**Schedule.** Set when each edition comes in the config (`schedule =
+"daily 06:00"`, `"weekdays 06:30"`, `"weekends 08:00"`, `"mon,thu 07:00"`),
+then:
+
+```
+rmsend schedule install   # a launchd job (~/Library/LaunchAgents/com.rmsend.paper.plist)
+rmsend schedule status    # next times, last results, the end of the log
+rmsend schedule remove
+```
+
+The job runs `rmsend paper --due` every half hour, at login and after the Mac
+wakes, and makes only the editions whose time has passed since they were last
+made. Changing a time needs no reinstall. A Mac asleep at 6:00 makes the paper
+when it wakes; several missed days make one paper, not several; a failed run
+(offline, say) is tried again at the next check. A Mac that is shut down makes
+nothing: nothing runs in the cloud, which keeps your reMarkable login on your
+Mac. The job doesn't see your shell's environment (`~/.zshrc`), so if the local
+model needs `LM_API_TOKEN`, scheduled translation won't have it; run those
+editions by hand, or use a server without a token. Output goes to
+`~/.local/state/rmsend/paper.log`.
+
+**Highlights.** `rmsend pull` files a paper's highlights under each article:
+an article you marked gets its own note in `markdown_dir` (tagged
+`daily-paper`, made from the copy kept when the paper was built, pictures
+included), with only its pages. Articles you didn't mark leave no note. Copies
+are kept for 90 days, in `~/.local/state/rmsend/papers/`, with the list of
+links already sent.
+
 ## Pulling annotations back (`rmsend pull`)
 
 ```
@@ -150,8 +260,8 @@ rmsend pull --no-ocr         # skip handwriting recognition
   as a number, so the table in `rmdoc.py` (`HIGHLIGHT_HEX`) maps each code to a
   colour: 3 yellow, 4 green, 5 pink, 14 blue, 15 orange, 16 gray (calibrated
   on a Move). Unknown codes show as yellow until they're added.
-- **Handwritten notebooks** become one note each in `notebooks_dir`
-  (the notebooks folder), page by page: the transcription, page tags as
+- **Handwritten notebooks** become one note each in `notebooks_dir`,
+  page by page: the transcription, page tags as
   `#tags`, and a picture of each page.
 - Apart from those `<mark class="rmsend">` tags, rmsend writes only between
   `<!-- rmsend:start -->` and `<!-- rmsend:end -->`, and replaces that block on
@@ -204,9 +314,9 @@ device = "move"           # move (Paper Pro Move, 7.3") | pro (Paper Pro, 11.8")
 folder = "/Inbox"         # device folder for cloud uploads
 format = "pdf"            # pdf | epub, for articles and notes
 notes_margin = false      # wide right margin for handwriting
-markdown_dir = "~/Documents/rmsend/articles"
+markdown_dir = "~/Documents/rmsend/articles"   # e.g. a folder in your vault
 output_dir = "~/Documents/rmsend"
-notebooks_dir = "~/Documents/rmsend/notebooks"   # pull: notebooks
+notebooks_dir = "~/Documents/rmsend/notebooks"  # pull: notebooks
 ocr_url = "http://127.0.0.1:1234/v1"   # pull: local vision model
 ocr_model = ""                          # "" = whatever the server has loaded
 ocr_api_key_env = "LM_API_TOKEN"        # env var holding the server's token
@@ -241,7 +351,8 @@ the internet.
 
 ```
 brew install pandoc typst go
-uv tool install --editable ~/Developer/rmsend
+git clone <this repository> rmsend && cd rmsend
+uv tool install --editable .
 ```
 
 ### Installing rmapi
@@ -249,8 +360,8 @@ uv tool install --editable ~/Developer/rmsend
 There's no Homebrew formula, so build the pinned release from source:
 
 ```
-git clone https://github.com/ddvk/rmapi.git ~/Developer/rmsend/vendor/rmapi
-cd ~/Developer/rmsend/vendor/rmapi && git checkout v0.0.35
+git clone https://github.com/ddvk/rmapi.git vendor/rmapi   # in the rmsend clone
+cd vendor/rmapi && git checkout v0.0.35
 go build -trimpath -ldflags "-s -w" -o ~/.local/bin/rmapi .
 ```
 
@@ -269,9 +380,14 @@ to a newer tag.
 uv run pytest
 ```
 
-`src/rmsend/webclip.py` is a copy of
-the author's web-clipping script. This copy also reads
-Wikipedia's 2026 math markup (TeX in `data-mw`). The original is unchanged.
+`src/rmsend/webclip.py` started as a copy of the author's web-clipping script
+from another project; this copy also reads Wikipedia's 2026 math markup (TeX
+in `data-mw`).
+
+Tests never touch your config, vault, state or launchd: `tests/conftest.py`
+points `RMSEND_CONFIG`, `RMSEND_STATE` and `RMSEND_LAUNCH_AGENTS` at a
+temporary folder, and with `RMSEND_LAUNCH_AGENTS` set rmsend never calls
+`launchctl`. Feeds and pages are faked, so the tests need no network.
 
 Reflow is written here with PyMuPDF instead of k2pdfopt: the k2pdfopt download
 sits behind a captcha and has no published checksums, and building on PyMuPDF
@@ -285,8 +401,8 @@ lines.
 Still to do:
 
 - **Route notebook pages by tag into vault templates.** A page tagged `idea`,
-  `decision` or `research` becomes its own note in the notebooks folder, built from
-  templates in your vault. (Page tags didn't come
+  `decision` or `research` becomes its own note, built from a template in
+  your vault. (Page tags didn't come
   through in the first test sync; confirm where the Move stores them.)
 - **Sketches → Mermaid diagrams.**
 - Let highlight colours carry meaning (e.g. blue = definition, pink = disagree)
@@ -310,5 +426,7 @@ Still to do:
 - Full-width parts of a two-column paper (title block, wide figures) are scaled
   down to the column width. Pinch-zoom on the device for detail.
 - Some sites block automated fetching, or need a login. Those articles fail
-  with the site's error.
+  with the site's error. For the daily paper, sources that did (The Guardian,
+  France 24, Proceso, Animal Político) are left out of the packs; paid
+  newsletters give only their free posts.
 - Pages that build content with JavaScript may extract poorly. Try `--full-page`.

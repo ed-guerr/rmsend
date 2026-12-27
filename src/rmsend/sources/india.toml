@@ -1,0 +1,26 @@
+# India. Feeds checked 2026-12-26. (ThePrint has no working feed.)
+
+[edition]
+title = "India"
+sources = ["the-hindu", "indian-express", "scroll", "hindustan-times"]
+minutes = 30
+
+[sources.the-hindu]
+name = "The Hindu"
+url = "https://www.thehindu.com/news/national/feeder/default.rss"
+
+[sources.indian-express]
+name = "The Indian Express"
+url = "https://indianexpress.com/feed/"
+
+[sources.scroll]
+name = "Scroll"
+url = "https://feeds.feedburner.com/ScrollinArticles.rss"
+
+[sources.hindustan-times]
+name = "Hindustan Times"
+url = "https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml"
+
+[sources.mint]
+name = "Mint"
+url = "https://www.livemint.com/rss/news"

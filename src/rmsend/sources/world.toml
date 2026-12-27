@@ -1,0 +1,23 @@
+# World news. Feeds checked 2026-12-26. (The Guardian, France 24, Reuters and
+# AP refuse automated reading or have no public feed.)
+
+[edition]
+title = "World"
+sources = ["bbc-world", "al-jazeera", "dw", "npr-world"]
+minutes = 30
+
+[sources.bbc-world]
+name = "BBC World"
+url = "https://feeds.bbci.co.uk/news/world/rss.xml"
+
+[sources.al-jazeera]
+name = "Al Jazeera"
+url = "https://www.aljazeera.com/xml/rss/all.xml"
+
+[sources.dw]
+name = "DW"
+url = "https://rss.dw.com/rdf/rss-en-all"
+
+[sources.npr-world]
+name = "NPR World"
+url = "https://feeds.npr.org/1004/rss.xml"
