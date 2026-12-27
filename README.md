@@ -35,6 +35,7 @@ device: it never deletes, moves or overwrites anything there.
 - [Known limits](#known-limits)
 - [Development](#development)
 - [Roadmap](#roadmap)
+- [License](#license)
 
 ---
 
@@ -798,3 +799,11 @@ Ideas to explore later:
   event, read during `pull`.
 - **Answers in ink:** a device app sends the page to the Mac's local model and
   draws the reply back in ink (needs developer mode).
+
+---
+
+## License
+
+[MIT](LICENSE). rmsend uses rmapi (AGPL-3.0, built separately and run as its own
+program, not bundled) and Python libraries under their own licences, including
+PyMuPDF (AGPL-3.0).
