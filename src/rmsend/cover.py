@@ -235,12 +235,16 @@ def _source(s: Story) -> str:
 
 def masthead(name: str, colour: str, left: str, right: str, width: float, height: float,
              radius: float = 2) -> str:
-    size = min(34.0, (width - 16) / max(1, len(name)) / 0.68)
+    """The coloured band: the name as large as fits (up to 34pt), the date and
+    what's inside along the bottom."""
+    big = f'weight: "bold", tracking: 0.8pt, top-edge: "cap-height", bottom-edge: "baseline"'
     return f"""block(width: {width}pt, height: {height}pt, fill: rgb("{colour}"), radius: {radius}pt,
   inset: (x: 9pt, y: 7pt), {{
   set text(fill: white, font: {SANS})
-  place(top + left, text(size: {size:.1f}pt, weight: "bold", tracking: 0.8pt,
-        top-edge: "cap-height", bottom-edge: "baseline", {_str(name.upper())}))
+  place(top + left, layout(room => {{
+    let w = measure(text(size: 34pt, {big}, {_str(name.upper())})).width
+    text(size: calc.min(34pt, 34pt * (room.width / w) * 0.98), {big}, {_str(name.upper())})
+  }}))
   place(bottom + left, text(size: 8.5pt, weight: "medium", {_str(left)}))
   place(bottom + right, text(size: 8.5pt, weight: "bold", {_str(right)}))
 }})"""
@@ -400,7 +404,12 @@ def mosaic(name: str, colour: str, left: str, right: str, pics: list[Pic], folde
     if len(usable) < 4:
         usable = pics
     aspects = [min(max(p.aspect, 0.75), 2.2) for p in usable]
-    rows = justify(aspects, page_w, page_h - bottom - 80)
+    n = len(usable)
+    if n <= 7:
+        # A daily: the lead story's picture alone on top, then pairs.
+        rows = ([[0]] if n % 2 else []) + [[i, i + 1] for i in range(n % 2, n - 1, 2)]
+    else:
+        rows = justify(aspects, page_w, page_h - bottom - 80)
     natural = [(page_w - GAP * (len(r) - 1)) / sum(aspects[i] for i in r) for r in rows]
     room = page_h - bottom - GAP * len(rows)
     # The band takes up the slack (within reason) so pictures keep their shape.

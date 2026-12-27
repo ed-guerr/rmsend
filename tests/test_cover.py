@@ -80,3 +80,29 @@ def test_collage_and_mosaic_render_on_one_page(tmp_path):
         assert doc.page_count == 2                       # the cover, then the paper
         assert "TECH" in doc[0].get_text() and "Contents" in doc[1].get_text()
         assert len(doc[0].get_images()) >= (5 if kind == "collage" else 9)
+
+
+def test_masthead_name_and_colour_settings():
+    from rmsend import paper
+    cat = paper.load_catalog({"editions": {"tech": {"masthead": "Daily Tech", "color": "#123456"}}})
+    e = cat.editions["tech"]
+    assert e.masthead == "Daily Tech" and e.colour == "#123456" and e.cover == "mosaic"
+    assert paper.load_catalog({"editions": {"tech": {"cover": "auto"}}}).editions["tech"].cover == "mosaic"
+    import pytest
+    with pytest.raises(ValueError, match="colour"):
+        paper.load_catalog({"editions": {"tech": {"colour": "blue"}}})
+
+
+def test_long_masthead_fits(tmp_path):
+    stories = [cover.Story(f"Story {i}", "Source", 5) for i in range(6)]
+    pics = [cover.Pic(i, _photo(1200, 630, (0.5, 0.5)), "photo") for i in range(6)]
+    dev = devices.get("move")
+    typ = cover.build("mosaic", "Daily Technology News", "#123456", "Saturday, December 26, 2026",
+                      "6 articles · 45 min", stories, pics, tmp_path / "cover", dev)
+    f = tmp_path / "cover" / "cover.typ"
+    f.write_text(typ)
+    out = render.to_pdf(render.Doc(title="T", body="x", resource_dir=tmp_path, cover_file=f),
+                        tmp_path / "m.pdf", device=dev)
+    page = pymupdf.open(out)[0]
+    words = [w for w in page.get_text("words") if w[4] in ("DAILY", "NEWS")]
+    assert len(words) == 2 and max(w[2] for w in words) <= page.rect.width

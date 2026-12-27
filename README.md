@@ -412,11 +412,13 @@ masthead in the edition's colour (the edition's name, the date, how many
 articles and how long), and the articles' own preview pictures (the ones
 sites show when a link is shared).
 
-- **Collage** (daily papers): the lead story's picture and headline, then
-  rows of two pictures with their headlines; stories without a picture are
-  listed below as far as there's room.
-- **Mosaic** (papers in sittings, like the monthly): every picture edge to
-  edge, with the masthead as a band across them, saying how many sittings.
+- **Mosaic** (the default): every picture edge to edge, with the masthead as
+  a band across them. A daily puts the lead story's picture alone on top, then
+  pairs; the monthly lays all its pictures out in rows and says how many
+  sittings.
+- **Collage** (`cover = "collage"`): the lead story's picture and headline,
+  then rows of two pictures with their headlines; stories without a picture
+  are listed below as far as there's room.
 
 Pictures keep close to their own shape: each row is as tall as its pictures
 need to fill the width side by side. Where a picture must still be cut, the
@@ -425,9 +427,16 @@ logos and title cards are shown whole on their own background colour instead
 of being cut. With no pictures at all, the cover lists the headlines.
 
 The cover is uploaded as the document's thumbnail whatever the device's cover
-setting (rmapi's `--coverpage`). Turn it off with `cover = "off"` on an
-edition, or choose the layout with `cover = "collage"` or `"mosaic"`; set the
-masthead colour with `colour = "#1d5fd1"`.
+setting (rmapi's `--coverpage`). Each edition can set:
+
+```toml
+[paper.editions.tech]
+masthead = "Daily Tech"   # the name on the cover (default: the edition's title)
+colour = "#0b6e4f"        # the band's colour (or color); default by edition
+cover = "mosaic"          # mosaic (default), collage, or off
+```
+
+The masthead name is set as large as fits the band, so longer names get smaller.
 
 ### Long reads passed on
 
@@ -698,8 +707,9 @@ keeps its shipped value.
 | `sitting_minutes` | `0` (one part) | split the paper into parts of about this many minutes |
 | `long_reads` | `false` | take the articles other editions passed on as too long |
 | `max_age_days` | each source's own | look back this far in every source (the monthly uses 31) |
-| `cover` | `"auto"` | the [cover](#covers): `collage`, `mosaic`, `off`, or `auto` (mosaic for papers in sittings, else collage) |
-| `colour` | by edition | the masthead's colour, e.g. `"#1d5fd1"` (tech blue, world green, india saffron, mexico red, monthly orange, weekend purple) |
+| `cover` | `"mosaic"` | the [cover](#covers): `mosaic`, `collage` or `off` |
+| `masthead` | the title | the name on the cover, e.g. `"Daily Tech"` |
+| `colour` (or `color`) | by edition | the masthead's colour, e.g. `"#1d5fd1"` (tech blue, world green, india saffron, mexico red, monthly orange, weekend purple) |
 
 `[paper.sources.NAME]`:
 

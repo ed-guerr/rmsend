@@ -80,8 +80,9 @@ class Edition:
     sitting_minutes: int = 0   # split into parts of about this long (0: one part)
     long_reads: bool = False   # takes articles too long for other editions
     max_age_days: float = 0    # look back this far in every source (0: each source's own)
-    cover: str = "auto"        # auto | collage | mosaic | off (auto: mosaic when in sittings)
+    cover: str = "mosaic"      # mosaic | collage | off
     colour: str = ""           # the masthead's colour, e.g. "#1d5fd1" (default: by edition)
+    masthead: str = ""         # the name on the cover, e.g. "Daily Tech" (default: title)
 
     @property
     def longest(self) -> int:
@@ -125,6 +126,9 @@ def load_catalog(user: dict | None = None) -> Catalog:
     for sid, s in user.pop("sources", {}).items():
         sources[sid] = {**sources.get(sid, {}), **s}
     for eid, e in user.pop("editions", {}).items():
+        e = dict(e)
+        if "color" in e:            # either spelling
+            e["colour"] = e.pop("color")
         editions[eid] = {**editions.get(eid, {}), **e}
     unknown = set(user) - {f.name for f in fields(Settings)}
     if unknown:
@@ -150,8 +154,10 @@ def load_catalog(user: dict | None = None) -> Catalog:
             raise ValueError(f"[paper.editions.{e.id}]: translate must be off, en or bilingual")
         if e.schedule:
             parse_schedule(e.schedule)  # raises on a typo
-        if e.cover not in ("auto", "collage", "mosaic", "off"):
-            raise ValueError(f"[paper.editions.{e.id}]: cover must be auto, collage, mosaic or off")
+        if e.cover == "auto":       # the old default
+            e.cover = "mosaic"
+        if e.cover not in ("collage", "mosaic", "off"):
+            raise ValueError(f"[paper.editions.{e.id}]: cover must be mosaic, collage or off")
         if e.colour and not re.fullmatch(r"#[0-9a-fA-F]{6}", e.colour):
             raise ValueError(f"[paper.editions.{e.id}]: colour must look like \"#1d5fd1\"")
     return cat
@@ -177,7 +183,7 @@ def combine(cat: Catalog, names: list[str]) -> Edition:
         sitting_minutes=max(e.sitting_minutes for e in eds),
         long_reads=any(e.long_reads for e in eds),
         max_age_days=max(e.max_age_days for e in eds),
-        cover=eds[0].cover, colour=eds[0].colour)
+        cover=eds[0].cover, colour=eds[0].colour)  # masthead: the joined title
 
 
 # ----------------------------------------------------------------- schedule
@@ -845,12 +851,13 @@ def make_cover(edition: Edition, articles: list[Article], day: dt.date, session,
     right += f"{sittings} sittings · {_reading_time(total)}" if sittings > 1 else _reading_time(total)
     left = (day.strftime("%B %Y") if edition.schedule.lower().startswith("monthly")
             else day.strftime("%A, %B %-d, %Y"))
-    kind = edition.cover if edition.cover != "auto" else ("mosaic" if sittings > 1 else "collage")
+    kind = edition.cover
     pics = cover.fetch_pictures([a.image_url for a in articles], session, report)
     stories = [cover.Story(a.clip.title, a.candidate.source.name if not a.candidate.queued
                            else urlparse(a.clip.url).netloc.removeprefix("www."), a.minutes)
                for a in articles]
-    typ = cover.build(kind, edition.title, cover.colour_for(edition.id, edition.colour), left, right,
+    typ = cover.build(kind, edition.masthead or edition.title,
+                      cover.colour_for(edition.id, edition.colour), left, right,
                       stories, pics, work / "cover", device)
     path = work / "cover" / "cover.typ"
     path.parent.mkdir(parents=True, exist_ok=True)
