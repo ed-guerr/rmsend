@@ -48,6 +48,9 @@ class Settings:
     folder: str = "/Journal"   # device folder
     colours: dict = field(default_factory=dict)   # overrides for COLOURS, plus categories
     name: str = "{month_name} {year}"   # the document's name on the device
+    review: bool = True        # a month review page after the calendar
+    year_pages: bool = True    # January: the year at a glance and the year's goals
+    schedule: str = ""         # e.g. "monthly 25 08:00": make the coming month then
 
 
 def load_settings(data: dict | None) -> Settings:
@@ -72,6 +75,15 @@ def load_settings(data: dict | None) -> Settings:
         value = getattr(s, key)
         if not isinstance(value, int) or not low <= value <= high:
             raise ValueError(f"[journal]: {key} must be a whole number from {low} to {high}")
+    for key in ("review", "year_pages"):
+        if not isinstance(getattr(s, key), bool):
+            raise ValueError(f"[journal]: {key} must be true or false")
+    if s.schedule:
+        from .paper import parse_schedule
+        try:
+            parse_schedule(s.schedule)
+        except ValueError as exc:
+            raise ValueError(f"[journal]: {exc}") from None
     if not isinstance(s.colours, dict):
         raise ValueError("[journal]: colours is a table, e.g. { month = \"#2f6f73\" }")
     unknown = set(s.colours) - set(COLOURS) - {"categories"}
@@ -121,6 +133,12 @@ def parse_month(text: str | None, today: dt.date | None = None) -> tuple[int, in
     raise ValueError(f"month should look like 2026-12, 12, this or next, not {text!r}")
 
 
+def coming_month(today: dt.date) -> tuple[int, int]:
+    """The month a scheduled journal is for: this one in its first half (a
+    schedule on the 1st), the next one after that (on the 25th, say)."""
+    return parse_month("this" if today.day < 15 else "next", today)
+
+
 def title_for(s: Settings, year: int, month: int) -> str:
     return s.name.format(year=year, month=f"{month:02d}", month_name=calendar.month_name[month])
 
@@ -131,8 +149,10 @@ def weeks_in(year: int, month: int) -> int:
 
 
 def page_count(s: Settings, year: int, month: int) -> int:
-    """Calendar, habits, sleep, the ledger, two pages a week, the books."""
-    return 3 + s.expense_pages + 2 * weeks_in(year, month) + s.books
+    """January's year pages, the calendar and its review, habits, sleep, the
+    ledger, two pages a week, the books."""
+    year_pages = 2 if s.year_pages and month == 1 else 0
+    return year_pages + 3 + s.review + s.expense_pages + 2 * weeks_in(year, month) + s.books
 
 
 def build(s: Settings, year: int, month: int, out_dir: Path,
@@ -146,7 +166,8 @@ def build(s: Settings, year: int, month: int, out_dir: Path,
     data = {
         "year": year, "month": month, "title": title, "colours": colours_for(s), "habits": s.habits,
         "categories": [[k, v, c] for (k, v), c in zip(s.categories.items(), category_colours(s))],
-        "books": s.books, "expense_pages": s.expense_pages,
+        "books": s.books, "expense_pages": s.expense_pages, "review": s.review,
+        "year_pages": s.year_pages and month == 1,
         "page": {"width": device.width_mm, "height": device.height_mm, "x": device.margin_x_mm,
                  "top": device.margin_top_mm, "bottom": device.margin_bottom_mm},
     }

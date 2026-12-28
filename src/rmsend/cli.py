@@ -362,6 +362,10 @@ def paper_command(argv: list[str], cfg) -> int:
             state["scheduled"][edition.id] = now.isoformat()
         paper.save_state(state)
         failed += not ok
+    state = paper.load_state()
+    journal_ok = due_journal(cfg, state, now)
+    paper.save_state(state)
+    failed += journal_ok is False
     return 1 if failed else 0
 
 
@@ -381,19 +385,59 @@ def journal_command(argv: list[str], cfg) -> int:
                    help="contrast (default: the config's ink, normally vivid)")
     _destination(p)
     args = p.parse_args(argv)
-    settings = journal.load_settings(cfg.journal)
     year, month = journal.parse_month(args.month)
-    device = devices.get(args.device or cfg.device)
-    print(journal.title_for(settings, year, month))
+    ok, _ = make_journal(cfg, year, month, how=args.upload, folder=args.folder,
+                         device=args.device, ink_mode=args.ink)
+    return 0 if ok else 1
+
+
+def make_journal(cfg, year: int, month: int, how: str | None = None, folder: str | None = None,
+                 device: str | None = None, ink_mode: str | None = None) -> tuple[bool, str]:
+    from . import journal
+
+    settings = journal.load_settings(cfg.journal)
+    title = journal.title_for(settings, year, month)
+    print(title)
     try:
-        out = journal.build(settings, year, month, cfg.output_path / "journal", device,
-                            args.ink or cfg.ink)
+        out = journal.build(settings, year, month, cfg.output_path / "journal",
+                            devices.get(device or cfg.device), ink_mode or cfg.ink)
         print(f"  file: {out}")
-        print(f"  {send(out, args.upload or cfg.upload, args.folder or settings.folder)}")
+        print(f"  {send(out, how or cfg.upload, folder or settings.folder)}")
     except (render.RenderError, upload.UploadError, OSError) as exc:
         print(f"  error: {exc}", file=sys.stderr)
-        return 1
-    return 0
+        return False, str(exc)
+    return True, title
+
+
+def due_journal(cfg, state: dict, now) -> bool | None:
+    """The scheduled journal (`[journal] schedule`), if its time has come:
+    made once for the coming month, never twice. None if it wasn't due."""
+    from types import SimpleNamespace
+
+    from . import journal, paper
+
+    settings = journal.load_settings(cfg.journal)
+    job = SimpleNamespace(id=JOURNAL_JOB, schedule=settings.schedule)
+    if not paper.is_due(job, state, now):
+        return None
+    year, month = journal.coming_month(now.date())
+    made = state.setdefault("journals", [])
+    key = f"{year}-{month:02d}"
+    print(f"--- {now:%Y-%m-%d %H:%M} scheduled: journal {key}")
+    if key in made:
+        ok, message = True, f"{key} already made"
+        print(f"  {message}")
+    else:
+        ok, message = make_journal(cfg, year, month)
+        if ok and (cfg.upload != "none"):
+            made.append(key)
+    state["results"][JOURNAL_JOB] = {"when": now.isoformat(), "ok": ok, "message": message}
+    if ok:
+        state["scheduled"][JOURNAL_JOB] = now.isoformat()
+    return ok
+
+
+JOURNAL_JOB = "@journal"   # its key in the schedule's state (no edition can be named this)
 
 
 def queue_command(argv: list[str], cfg) -> int:
@@ -440,13 +484,15 @@ def schedule_command(argv: list[str], cfg) -> int:
     args = p.parse_args(argv)
     cat = paper.load_catalog(cfg.paper)
     timed = [e for e in cat.editions.values() if e.schedule]
+    from . import journal
+    journal_schedule = journal.load_settings(cfg.journal).schedule
     try:
         if args.action == "install":
             for path in schedule.install():
                 print(f"installed {path}")
             for note in schedule.notes():
                 print(f"note: {note}")
-            if not timed:
+            if not timed and not journal_schedule:
                 print("no edition has a schedule yet: add one to the config, e.g.\n"
                       "  [paper.editions.tech]\n  schedule = \"daily 06:00\"")
         elif args.action == "remove":
@@ -466,6 +512,11 @@ def schedule_command(argv: list[str], cfg) -> int:
         made = f"last: {last['when'][:16].replace('T', ' ')} {last['message']}" if last else "not made yet"
         nxt = paper.next_slot(e.schedule, now)
         print(f"  {e.id:10} {e.schedule:18} next {nxt:%a %b %-d %H:%M} · {made}")
+    if journal_schedule:
+        last = state["results"].get(JOURNAL_JOB)
+        made = f"last: {last['when'][:16].replace('T', ' ')} {last['message']}" if last else "not made yet"
+        nxt = paper.next_slot(journal_schedule, now)
+        print(f"  {'journal':10} {journal_schedule:18} next {nxt:%a %b %-d %H:%M} · {made}")
     if installed:
         lines = schedule.last_log_lines()
         if lines:

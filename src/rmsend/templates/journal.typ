@@ -77,6 +77,45 @@
   box(width: size, height: size, polygon(stroke: mid + c, ..pts))
 }
 
+// ---------- Year (January only) ----------
+// Twelve small calendars, then the year's goals with a box per quarter.
+#let mini(m) = {
+  let f = datetime(year: year, month: m, day: 1)
+  let n = 28
+  while (f + duration(days: n)).month() == m { n += 1 }
+  let lead = f.weekday() - 1
+  let name = text(6.5pt, weight: "bold", fill: C.month, f.display("[month repr:long]"))
+  block(width: 100%, below: 0pt, {
+    if m == month { link(<month>, name) } else { name }
+    v(0.8mm)
+    grid(columns: (1fr,) * 7, rows: (2.8mm,) + (3.6mm,) * 6, align: center + horizon,
+      ..("M", "T", "W", "T", "F", "S", "S").map(d => text(4.5pt, weight: "bold", fill: luma(70), d)),
+      ..range(42).map(i => {
+        let d = i - lead + 1
+        let wkend = calc.rem(i, 7) >= 5
+        grid.cell(fill: if wkend and d >= 1 and d <= n { soft(C.month) } else { none },
+          if d >= 1 and d <= n { text(4.8pt, str(d)) } else { [] })
+      }))
+  })
+}
+#if cfg.year_pages {
+  tabs("")
+  title([#year #metadata(none) <year>], C.month)
+  grid(columns: (1fr,) * 3, column-gutter: 2.5mm, row-gutter: 3mm, ..range(1, 13).map(mini))
+  pagebreak()
+  tabs("")
+  title([#year goals], C.month)
+  table(columns: (4mm, 1fr) + (5.5mm,) * 4, rows: (4.5mm,) + (8.5mm,) * 8, stroke: thin + faint,
+    inset: (x: 1mm), align: horizon,
+    fill: (x, y) => if y == 0 { soft(C.month) },
+    [], label-text([Goal], C.month), ..("Q1", "Q2", "Q3", "Q4").map(q => align(center, label-text(q, C.month))),
+    ..range(1, 9).map(i => (align(center, text(6pt, weight: "bold", fill: C.month, str(i))), [], [], [], [], [])).flatten())
+  v(3mm)
+  label-text([Notes], C.month)
+  lines(1fr)
+  pagebreak()
+}
+
 // ---------- Month ----------
 #tabs("Month")
 #title([#first.display("[month repr:long] [year]") #metadata(none) <month>], C.month)
@@ -98,36 +137,70 @@
   fill: (x, y) => if y == 0 { soft(C.month) },
   [], label-text([Goals], C.month), label-text([Accomplished], C.month),
   ..range(1, 6).map(i => (align(center, text(6pt, weight: "bold", fill: C.month, str(i))), [], [])).flatten())
+#if cfg.review {
+  v(1.5mm)
+  align(right, link(<review>, label-text([Month review ›], C.month)))
+}
+
+// ---------- Month review ----------
+// At the end of the month: how the goals went, a few numbers, what to keep.
+#if cfg.review {
+  pagebreak()
+  tabs("Month")
+  title([#first.display("[month repr:long]") review #metadata(none) <review>], C.month)
+  table(columns: (4mm, 9mm, 9mm, 9mm, 1fr), rows: (4mm,) + (6mm,) * 5, stroke: thin + faint,
+    inset: (x: 1mm), align: horizon,
+    fill: (x, y) => if y == 0 { soft(C.month) },
+    [], ..("Done", "Part", "Not").map(t => align(center, label-text(t, C.month))), label-text([Goal notes], C.month),
+    ..range(1, 6).map(i => (align(center, text(6pt, weight: "bold", fill: C.month, str(i))),
+      ..range(3).map(_ => align(center, checkbox(C.month))), [])).flatten())
+  v(3mm)
+  grid(columns: (1fr, 1fr, 1fr), column-gutter: 2mm,
+    field("Average sleep"), field("Best habit"), field("Needs work"))
+  v(3mm)
+  for t in ("Wins", "Lessons", "Focus for next month") {
+    block(width: 100%, height: 1fr, below: 2mm, [#label-text(t, C.month) #lines(1fr)])
+  }
+}
 
 // ---------- Habits ----------
 #pagebreak()
 #tabs("Habits")
 #title([Habits #metadata(none) <habits>], C.habits)
-#let rowh = (usable - 37mm) / 31
-#table(columns: (8mm,) + (1fr,) * habits.len(), rows: (auto,) + (rowh,) * ndays,
-  stroke: thin + faint, inset: 0pt, align: center + horizon,
-  fill: (x, y) => if y == 0 { soft(C.habits) } else if day(y).weekday() >= 6 { weekend },
-  [], ..habits.map(h => box(inset: (y: 1mm),
-    rotate(90deg, reflow: true, text(6pt, weight: "bold", fill: C.habits, h)))),
-  ..range(1, ndays + 1).map(n => (
-    text(5.3pt)[#n #h(0.4mm) #text(fill: luma(70), dayname(day(n)))],
-    ..habits.map(_ => []),
-  )).flatten())
+// Rows share what the names (measured) and the totals row leave of the page.
+#let habit-head(h) = box(inset: (y: 1mm), rotate(90deg, reflow: true, text(6pt, weight: "bold", fill: C.habits, h)))
+#context {
+  let head = calc.max(0pt, ..habits.map(h => measure(habit-head(h)).height))
+  let rowh = (usable - 16mm - head - 5mm) / 31
+  // The last row is for counting the days each habit was done.
+  table(columns: (8mm,) + (1fr,) * habits.len(), rows: (auto,) + (rowh,) * ndays + (5mm,),
+    stroke: thin + faint, inset: 0pt, align: center + horizon,
+    fill: (x, y) => if y == 0 or y > ndays { soft(C.habits) } else if day(y).weekday() >= 6 { weekend },
+    [], ..habits.map(habit-head),
+    ..range(1, ndays + 1).map(n => (
+      text(5.3pt)[#n #h(0.4mm) #text(fill: luma(70), dayname(day(n)))],
+      ..habits.map(_ => []),
+    )).flatten(),
+    label-text([Days], C.habits), ..habits.map(_ => table.cell(fill: white, [])))
+}
 
 // ---------- Sleep ----------
 #pagebreak()
 #tabs("Sleep")
 #title([Sleep #metadata(none) <sleep>], C.sleep)
 #let hours = (8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
-#table(columns: (8mm,) + (1fr,) * hours.len() + (7mm,), rows: (3mm, 3.5mm) + (rowh,) * ndays,
+#let rowh = (usable - 16mm - 6.5mm - 5mm - 5mm) / 31
+#table(columns: (8mm,) + (1fr,) * hours.len() + (7mm,), rows: (3mm, 3.5mm) + (rowh,) * ndays + (5mm,),
   stroke: thin + faint, inset: 0pt, align: center + horizon,
-  fill: (x, y) => if y <= 1 { soft(C.sleep) } else if day(y - 1).weekday() >= 6 { weekend },
+  fill: (x, y) => if y <= 1 or y > ndays + 1 { soft(C.sleep) } else if day(y - 1).weekday() >= 6 { weekend },
   [], table.cell(colspan: 4, small[pm]), table.cell(colspan: 11, small[am]), small[hrs],
   [], ..hours.map(h => text(5pt, weight: "bold", fill: C.sleep, str(h))), [],
   ..range(1, ndays + 1).map(n => (
     text(5.3pt)[#n #h(0.4mm) #text(fill: luma(70), dayname(day(n)))],
     ..hours.map(_ => []), [],
-  )).flatten())
+  )).flatten(),
+  table.cell(colspan: hours.len() + 1, align(right, pad(right: 1.5mm, label-text([Average], C.sleep)))),
+  table.cell(fill: white, []))
 #v(1.5mm)
 #small[Shade the hours you slept. Write hours or a 1–5 quality score in the last column.]
 

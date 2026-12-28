@@ -94,6 +94,9 @@ ocr_api_key_env = "LM_API_TOKEN"
 # expense_pages = 3          # ledger pages
 # colours = { money = "#1f7a4d", categories = { I = "#1f7a4d" } }   # change any colour
 # name = "{month_name} {year}"   # the document's name on the device
+# review = true              # a month review page after the calendar
+# year_pages = true          # January: the year at a glance and the year's goals
+# schedule = "monthly 25 08:00"   # make next month on the 25th (rmsend schedule install)
 '''
 
 

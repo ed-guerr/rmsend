@@ -42,10 +42,25 @@ def test_weeks_and_pages():
     assert journal.weeks_in(2026, 8) == 6       # Sat 1st .. Mon 31st
     assert journal.weeks_in(2026, 2) == 5       # Sun 1st, 28 days
     assert journal.weeks_in(2027, 2) == 4       # Mon 1st, 28 days
-    assert journal.page_count(s, 2027, 1) == 3 + 3 + 10 + 6
+    assert journal.page_count(s, 2027, 1) == 2 + 4 + 3 + 10 + 6   # January has the year pages
+    assert journal.page_count(s, 2026, 12) == 4 + 3 + 10 + 6
+    lean = journal.load_settings({"review": False, "year_pages": False})
+    assert journal.page_count(lean, 2027, 1) == 3 + 3 + 10 + 6
 
 
-@pytest.mark.parametrize("year,month", [(2026, 12), (2026, 8), (2027, 2)])
+def test_coming_month():
+    assert journal.coming_month(dt.date(2026, 12, 25)) == (2027, 1)
+    assert journal.coming_month(dt.date(2027, 1, 1)) == (2027, 1)
+    assert journal.coming_month(dt.date(2027, 3, 14)) == (2027, 3)
+
+
+def test_schedule_is_checked():
+    assert journal.load_settings({"schedule": "monthly 25 08:00"}).schedule
+    with pytest.raises(ValueError, match="schedule"):
+        journal.load_settings({"schedule": "every so often"})
+
+
+@pytest.mark.parametrize("year,month", [(2026, 12), (2026, 8), (2027, 2), (2027, 1)])
 def test_build_has_every_page_and_working_links(tmp_path, year, month):
     s = journal.load_settings({"habits": ["Guitar", "Bass", "Phone Use"]})
     out = journal.build(s, year, month, tmp_path)
@@ -57,15 +72,21 @@ def test_build_has_every_page_and_working_links(tmp_path, year, month):
     weeks = journal.weeks_in(year, month)
     # every page's tabs link inside the document; the calendar links each day
     tabs = 5 + weeks
-    first_week = 3 + s.expense_pages
+    cal = 2 if month == 1 else 0           # January starts with the year pages
+    habits = cal + 2                       # after the calendar and its review
+    first_week = habits + 2 + s.expense_pages
     for page in doc:
         targets = [link["page"] for link in page.get_links()]
-        assert targets[:tabs] == [0, 1, 2, 3] + [first_week + 2 * i for i in range(weeks)] + [
-            first_week + 2 * weeks]
-    # each calendar day goes to its week
-    days = [link["page"] for link in doc[0].get_links()[tabs:]]
-    assert days == [first_week + 2 * (i // 7) for i in range(7 * weeks)]
-    text = doc[1].get_text()
+        assert targets[:tabs] == [cal, habits, habits + 1, habits + 2] + [
+            first_week + 2 * i for i in range(weeks)] + [first_week + 2 * weeks]
+    # each calendar day goes to its week, then "Month review" to the review
+    links = [link["page"] for link in doc[cal].get_links()[tabs:]]
+    assert links == [first_week + 2 * (i // 7) for i in range(7 * weeks)] + [cal + 1]
+    assert "review" in doc[cal + 1].get_text()
+    assert "Days" in doc[habits].get_text() and "Average" in doc[habits + 1].get_text()
+    if month == 1:
+        assert "goals" in doc[1].get_text() and "December" in doc[0].get_text()
+    text = doc[habits].get_text()
     assert "Phone Use" in text and "Habits" in text
     assert doc.metadata["title"] == journal.title_for(s, year, month)
 
@@ -89,3 +110,22 @@ def test_cli_journal_no_upload(isolated_config, tmp_path, capsys):
     out = capsys.readouterr().out
     assert "Journal 2026-12" in out and "not uploaded" in out
     assert (tmp_path / "out" / "journal" / "Journal 2026-12.pdf").exists()
+
+
+def test_scheduled_journal_made_once_for_the_coming_month(isolated_config, monkeypatch):
+    from rmsend import paper
+    isolated_config.write_text(isolated_config.read_text()
+                               + '\n[journal]\nschedule = "monthly 25 08:00"\n')
+    cfg = config.load(isolated_config)
+    cfg.upload = "cloud"
+    sent = []
+    monkeypatch.setattr(cli, "send", lambda f, how, folder, **kw: sent.append((f.name, folder)) or "ok")
+    tz = dt.timezone.utc
+    state = paper.load_state()
+    assert cli.due_journal(cfg, state, dt.datetime(2026, 12, 24, 9, tzinfo=tz)) is None
+    assert cli.due_journal(cfg, state, dt.datetime(2026, 12, 25, 9, tzinfo=tz)) is True
+    assert sent == [("January 2027.pdf", "/Journal")]
+    assert cli.due_journal(cfg, state, dt.datetime(2026, 12, 25, 10, tzinfo=tz)) is None
+    state["scheduled"].clear()   # even if the schedule forgot, the month isn't made twice
+    assert cli.due_journal(cfg, state, dt.datetime(2026, 12, 25, 11, tzinfo=tz)) is True
+    assert len(sent) == 1 and state["journals"] == ["2027-01"]

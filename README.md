@@ -680,9 +680,11 @@ rmsend journal 2027-01      # or: 1 (this year), this (default), next
 
 | Pages | What's on them |
 |---|---|
+| Year (January only) | the year at a glance (twelve small calendars), then the year's goals with a box for each quarter |
 | Month | a large calendar (tap a day to go to its week) and a small goals / accomplished table |
-| Habits | your habits across the top, written sideways, and the days down the side: mark an X |
-| Sleep | 8 pm to 10 am across the top: shade the hours you slept; an hours column |
+| Month review | for the end of the month: how each goal went (done, part, not), average sleep, best habit, needs work, then wins, lessons and next month's focus |
+| Habits | your habits across the top, written sideways, and the days down the side: mark an X; a last row to count the days for each habit |
+| Sleep | 8 pm to 10 am across the top: shade the hours you slept; an hours column, and a box for the month's average |
 | Expenses | a lined ledger (date, item, category letter, amount) with the category legend |
 | Weeks | two pages a week: four to-do checkboxes and lines for what happened, each day; notes |
 | Books | one book a page: a box for the cover with five stars under it; title, author, dates and a progress bar beside it; lines for your thoughts |
@@ -711,7 +713,17 @@ books = 6              # book pages
 expense_pages = 3      # ledger pages
 colours = { month = "#2f6f73", weeks = ["#d4570f", "#b3202a"], categories = { I = "#1f7a4d" } }
 name = "{month_name} {year}"   # the document's name; {month} is 01–12
+review = true          # the month review page
+year_pages = true      # January: the year at a glance and the year's goals
+schedule = "monthly 25 08:00"  # make the coming month on the 25th
 ```
+
+**On a schedule.** With `schedule` set, the same job that makes papers
+(`rmsend schedule install`) makes the journal: on the 25th it makes next
+month's, so it's waiting on the device before the 1st. A schedule in the
+first half of a month (`"monthly 1 07:00"`) makes that month instead. Each
+month is made once, even if the job runs again; `rmsend schedule status`
+shows when the next one is due.
 
 | Option | Effect |
 |---|---|
