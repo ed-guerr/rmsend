@@ -74,7 +74,7 @@ Linux, and is safe to run again (after a `git pull`, say):
    https://my.remarkable.com/device/browser/connect.
 5. **Optional: the local model**, for translation, briefings and handwriting:
    llama.cpp (Homebrew on macOS; on Linux, install it yourself first) and
-   Gemma 4 12B (about 7 GB, checked after downloading; LM Studio's copy is
+   Qwen3-VL-8B (about 10 GB, checked after downloading; LM Studio's copy is
    used if you have it), with `model_start = "llama-server"` in the config so
    it's [started when needed](#starting-the-model-automatically).
 6. **Optional: the schedule** for papers (`rmsend schedule install`).
@@ -886,7 +886,7 @@ Handwriting is read, and papers translated, by an OpenAI-compatible model server
 on your computer; nothing is sent anywhere else. Set `ocr_url` (and optionally `ocr_model`) in the config.
 
 - **LM Studio** (default, `http://127.0.0.1:1234/v1`): load a vision model such
-  as Qwen4-35B-A3B or Gemma 4 12B. If the server requires an API token, put it
+  as Qwen3-VL-8B or Gemma 4 12B. If the server requires an API token, put it
   in the environment variable named by `ocr_api_key_env` (default
   `LM_API_TOKEN`), for example in `~/.zshrc`.
 - **llama.cpp** (`llama-server`, no token needed). Install it with
@@ -895,12 +895,12 @@ on your computer; nothing is sent anywhere else. Set `ocr_url` (and optionally `
   (or build it). It needs a GGUF model and, to read handwriting, the model's
   `mmproj` file. If LM Studio has already downloaded one, use its files:
   ```
-  M=~/.lmstudio/models/lmstudio-community/gemma-4-12B-it-QAT-GGUF
-  llama-server -m $M/gemma-4-12B-it-QAT-Q4_0.gguf --mmproj $M/mmproj-gemma-4-12B-it-QAT-BF16.gguf \
+  M=~/.lmstudio/models/Qwen/Qwen3-VL-8B-Instruct-GGUF
+  llama-server -m $M/Qwen3VL-8B-Instruct-Q8_0.gguf --mmproj $M/mmproj-Qwen3VL-8B-Instruct-F16.gguf \
     --host 127.0.0.1 --port 8080 -c 8192 -ngl 99
   ```
   or let llama-server download a model from Hugging Face with `-hf`
-  (`llama-server -hf lmstudio-community/gemma-4-12B-it-QAT-GGUF --port 8080 -c 8192`),
+  (`llama-server -hf Qwen/Qwen3-VL-8B-Instruct-GGUF:Q8_0 --port 8080 -c 8192`),
   which fetches the matching `mmproj` too. Then set
   `ocr_url = "http://127.0.0.1:8080/v1"`. Translation alone works without
   `--mmproj`. Homebrew llama.cpp 1.1.0 can't load Qwen4 models yet ("unknown
@@ -911,7 +911,12 @@ Models that "think" before answering (Gemma 4, Qwen) are asked not to, since
 their thinking would use up the answer; with Gemma 4 12B on llama-server a
 short article translates in about 20 seconds.
 
-With Gemma 4 12B, short handwritten lines are read correctly in 6–8 seconds.
+**Which model.** Qwen3-VL-8B (Qwen's own GGUF, `Q8_0` with the `F16` mmproj,
+about 10 GB) is the suggested reader: on a cursive test page it read words
+Gemma 4 12B got wrong ("OS", not "of"), and a two-page form takes about 13
+seconds on an M1 Max. Gemma 4 12B (about 7 GB) also works and is a little
+faster. Handwriting differs, so try models on your own with
+[`rmsend ocr-compare`](#which-model-reads-your-writing-best-rmsend-ocr-compare).
 
 #### Starting the model automatically
 
@@ -922,14 +927,14 @@ briefing summaries, handwriting in `pull`) and stop it when the command ends:
 ```toml
 ocr_url = "http://127.0.0.1:8080/v1"
 model_start = "llama-server"
-llama_model = "~/.lmstudio/models/lmstudio-community/gemma-4-12B-it-QAT-GGUF/gemma-4-12B-it-QAT-Q4_0.gguf"
-llama_mmproj = "~/.lmstudio/models/lmstudio-community/gemma-4-12B-it-QAT-GGUF/mmproj-gemma-4-12B-it-QAT-BF16.gguf"
+llama_model = "~/.lmstudio/models/Qwen/Qwen3-VL-8B-Instruct-GGUF/Qwen3VL-8B-Instruct-Q8_0.gguf"
+llama_mmproj = "~/.lmstudio/models/Qwen/Qwen3-VL-8B-Instruct-GGUF/mmproj-Qwen3VL-8B-Instruct-F16.gguf"
 llama_args = ["-c", "8192", "-ngl", "99"]   # the default
 ```
 
 - llama-server is found on your PATH or in Homebrew's folders (or set
   `llama_server` to its path); it listens on `ocr_url`'s port, which must be
-  on this computer. Gemma 4 12B loads in about 6 seconds.
+  on this computer. A model loads in a few seconds.
 - A server already answering at `ocr_url` is used and left running: rmsend
   only stops what it started itself.
 - If the model doesn't load (a wrong path, not enough memory), the paper is
@@ -939,6 +944,34 @@ llama_args = ["-c", "8192", "-ngl", "99"]   # the default
   (`lms server start`, then `lms load` of `ocr_model`, which must be set).
 - `rmsend doctor` shows whether the model is answering and how it would be
   started.
+
+#### Which model reads your writing best: `rmsend ocr-compare`
+
+Handwriting differs a lot from person to person, so test models on your own.
+Write a paragraph or two on a form copy or a notebook page, type the same
+text into a file, and compare:
+
+```sh
+rmsend ocr-compare "OCR test" --truth wrote.txt \
+  --model gemma-4-12b=~/models/gemma-4-12B-it-QAT-Q4_0.gguf,~/models/mmproj-gemma-4-12B-it-QAT-BF16.gguf
+```
+
+Your configured `llama_model` is always included (`--no-current` leaves it
+out). Each model gets its own llama-server on a spare port, started and stopped
+by rmsend, and reads everything afresh. You get a table like this (made-up numbers):
+
+```
+model                 errors (CER)  words found    time
+qwen3-vl-8b                  2.1%        97.0%     14s
+gemma-4-12B-it-QAT-Q4_0      5.8%        91.5%     31s
+```
+
+The error rate counts characters to change (spacing and list marks aside),
+so type the text in reading order: the title, then each section from the top.
+"Words found" ignores order. Each model's text is saved in
+`output_dir/ocr-compare/`; without `--truth` the texts are printed to compare
+by eye. `DOCUMENT` is part of a document's path on the device, or an `.rmdoc`
+file.
 
 ---
 
@@ -1106,6 +1139,7 @@ min_points = 400
 | `rmsend journal [MONTH]` | make and send a month of journal pages ([settings](#journal-rmsend-journal)) |
 | `rmsend forms [FORM ...]` | make your note templates into forms and send them ([settings](#forms-rmsend-forms)) |
 | `rmsend queue URL ...` | save articles for the next paper |
+| `rmsend ocr-compare DOCUMENT` | score local models on your handwriting ([how](#which-model-reads-your-writing-best-rmsend-ocr-compare)) |
 | `rmsend schedule install\|status\|remove` | make papers on a schedule |
 | `rmsend pull [NAME ...]` | bring highlights, margin notes and notebooks into the vault ([options](#bringing-notes-back-rmsend-pull)) |
 | `rmsend setup` | pair with the reMarkable cloud (once) |

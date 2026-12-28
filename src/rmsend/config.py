@@ -55,8 +55,8 @@ ocr_api_key_env = "LM_API_TOKEN"
 # Start the server when a command needs it and it isn't running, and stop it
 # afterwards: "off", "llama-server" (llama.cpp) or "lmstudio" (needs ocr_model).
 # model_start = "llama-server"
-# llama_model = "~/models/gemma-4-12B-it-QAT-Q4_0.gguf"
-# llama_mmproj = "~/models/mmproj-gemma-4-12B-it-QAT-BF16.gguf"   # to read handwriting
+# llama_model = "~/models/Qwen3VL-8B-Instruct-Q8_0.gguf"
+# llama_mmproj = "~/models/mmproj-Qwen3VL-8B-Instruct-F16.gguf"   # to read handwriting
 # llama_args = ["-c", "8192", "-ngl", "99"]
 
 # --- rmsend paper -----------------------------------------------------------

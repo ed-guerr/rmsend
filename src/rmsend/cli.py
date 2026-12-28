@@ -25,6 +25,7 @@ rmsend paper [EDITION]   today's bundle of news articles (see rmsend paper -h)
 rmsend journal [MONTH]   a month of planner pages to write on (see rmsend journal -h)
 rmsend forms [FORM]      note templates as forms to duplicate and write on (see rmsend forms -h)
 rmsend queue URL  save an article for the next paper
+rmsend ocr-compare DOC   score local models on your handwriting (see rmsend ocr-compare -h)
 rmsend schedule install|status|remove   make papers on time (launchd on macOS, systemd on Linux)
 """
 
@@ -481,6 +482,63 @@ def forms_command(argv: list[str], cfg) -> int:
     return 1 if failed else 0
 
 
+def ocr_compare_command(argv: list[str], cfg) -> int:
+    from . import ocrcompare
+
+    p = argparse.ArgumentParser(
+        prog="rmsend ocr-compare",
+        description="Read one document's handwriting with several local models (each on its "
+                    "own llama-server) and score them against what you wrote.",
+        epilog="Example: rmsend ocr-compare 'OCR test' --truth wrote.txt "
+               "--model qwen=~/models/qwen.gguf,~/models/mmproj-qwen.gguf")
+    p.add_argument("document", help="a document on the device (part of its path), or an .rmdoc file")
+    p.add_argument("--truth", type=Path,
+                   help="a text file with what you wrote (title, then each section, top to bottom)")
+    p.add_argument("--model", action="append", default=[], metavar="NAME=GGUF[,MMPROJ]",
+                   help="a model to try; repeat for more (default: the config's llama_model)")
+    p.add_argument("--no-current", action="store_true",
+                   help="don't include the config's own model")
+    args = p.parse_args(argv)
+    try:
+        models = [ocrcompare.parse_model(m) for m in args.model]
+    except ValueError as exc:
+        print(f"rmsend ocr-compare: {exc}", file=sys.stderr)
+        return 2
+    current = ocrcompare.current_model(cfg)
+    if current and not args.no_current and all(
+            Path(m.gguf).expanduser() != Path(current.gguf).expanduser() for m in models):
+        models.insert(0, current)
+    if not models:
+        print("rmsend ocr-compare: no models: pass --model NAME=GGUF,MMPROJ", file=sys.stderr)
+        return 2
+    truth = args.truth.read_text(encoding="utf-8") if args.truth else None
+    try:
+        return _ocr_compare(cfg, args, models, truth)
+    except upload.UploadError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+
+def _ocr_compare(cfg, args, models, truth) -> int:
+    from . import ocrcompare, pull, rmdoc
+
+    with tempfile.TemporaryDirectory(prefix="rmsend-ocr-") as t:
+        if Path(args.document).suffix == ".rmdoc" and Path(args.document).is_file():
+            path = Path(args.document)
+        else:
+            wanted = args.document.lower()
+            found = [e for e in pull.list_documents() if wanted in e.path.lower()]
+            if len(found) != 1:
+                names = ", ".join(e.path for e in found[:8]) or "none"
+                print(f"rmsend ocr-compare: {len(found)} documents match {args.document!r} "
+                      f"({names}): be more specific", file=sys.stderr)
+                return 2
+            print(found[0].path)
+            path = pull.download(found[0], Path(t))
+        doc = rmdoc.load(path)
+        return ocrcompare.compare(cfg, doc, models, truth, cfg.output_path / "ocr-compare")
+
+
 def due_journal(cfg, state: dict, now) -> bool | None:
     """The scheduled journal (`[journal] schedule`), if its time has come:
     made once for the coming month, never twice. None if it wasn't due."""
@@ -611,7 +669,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:1] == ["pull"]:
         return pull_command(argv[1:], cfg)
     commands = {"paper": paper_command, "journal": journal_command, "forms": forms_command,
-                "queue": queue_command,
+                "queue": queue_command, "ocr-compare": ocr_compare_command,
                 "schedule": schedule_command}
     if argv[:1] and argv[0] in commands:
         try:

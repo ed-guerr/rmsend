@@ -30,11 +30,11 @@ UV_SHA_x86_64=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
 UV_SHA_aarch64=8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef
 RMAPI_TAG=v0.0.35
 RMAPI_COMMIT=74a8e2ec7f324655ef3a3890936ed78e6e13ee51
-MODEL_REPO=https://huggingface.co/lmstudio-community/gemma-4-12B-it-QAT-GGUF/resolve/main
-MODEL_FILE=gemma-4-12B-it-QAT-Q4_0.gguf
-MODEL_SHA=f568ac5de71c8fcac5d5794494388ad94db9e18b4368ca897e21b30d2448eeec
-MMPROJ_FILE=mmproj-gemma-4-12B-it-QAT-BF16.gguf
-MMPROJ_SHA=d027f45ce5522f0e4dd2f777049c9a0cd3abbfddf7f4efe5ade22610d9b9ab54
+MODEL_REPO=https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/main
+MODEL_FILE=Qwen3VL-8B-Instruct-Q8_0.gguf
+MODEL_SHA=0d264b3941185d00a74f75c4245521dae088ff1efc90ab8d1754e83f5844adb0
+MMPROJ_FILE=mmproj-Qwen3VL-8B-Instruct-F16.gguf
+MMPROJ_SHA=ca524100ebf825c9a870db1c580d03879e0da0ab2541697e2458e64891cf9d38
 
 # ---------------------------------------------------------------- options
 YES=0; DRY=0; WANT_MODEL=ask; WANT_SCHEDULE=ask; WANT_PAIR=ask; REBUILD_RMAPI=0
@@ -44,7 +44,7 @@ usage() {
 Options:
   --yes              no questions: defaults, optional steps off unless asked for below
   --dry-run          show what would be done, change nothing
-  --model            set up the local model (llama.cpp + Gemma 4 12B, ~7 GB)
+  --model            set up the local model (llama.cpp + Qwen3-VL-8B, ~10 GB)
   --no-model         skip the local model
   --schedule         install the schedule for papers (rmsend schedule install)
   --no-schedule      don't
@@ -255,7 +255,7 @@ step "Local model (optional: translation, briefings, handwriting)"
 config_has() { [ -f "$CONFIG" ] && grep -Eq "^[[:space:]]*$1[[:space:]]*=" "$CONFIG"; }
 if config_has model_start; then
   ok "model_start already set in the config (left as it is)"
-elif { [ "$WANT_MODEL" = yes ] || { [ "$WANT_MODEL" = ask ] && ask "Set up llama.cpp with Gemma 4 12B (~7 GB download unless you have it)?" n; }; }; then
+elif { [ "$WANT_MODEL" = yes ] || { [ "$WANT_MODEL" = ask ] && ask "Set up llama.cpp with Qwen3-VL-8B (~10 GB download unless you have it)?" n; }; }; then
   if have llama-server; then ok "llama-server at $(command -v llama-server) (left as it is)"
   elif [ "$OS" = Darwin ]; then brew_get llama.cpp
   else
@@ -264,7 +264,7 @@ elif { [ "$WANT_MODEL" = yes ] || { [ "$WANT_MODEL" = ask ] && ask "Set up llama
     WANT_MODEL=no
   fi
   if [ "$WANT_MODEL" != no ]; then
-    lms="$HOME/.lmstudio/models/lmstudio-community/gemma-4-12B-it-QAT-GGUF"
+    lms="$HOME/.lmstudio/models/Qwen/Qwen3-VL-8B-Instruct-GGUF"
     if [ -f "$lms/$MODEL_FILE" ] && [ -f "$lms/$MMPROJ_FILE" ]; then dir=$lms; ok "using LM Studio's copy in $lms"
     else
       dir=$MODELS
