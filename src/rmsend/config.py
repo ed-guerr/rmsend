@@ -82,6 +82,18 @@ ocr_api_key_env = "LM_API_TOKEN"
 # [paper.sources.my-blog]    # a source of your own
 # name = "My favourite blog"
 # url = "https://example.com/feed.xml"
+
+# --- rmsend journal ---------------------------------------------------------
+# A month of planner pages to write on: calendar and goals, habits, sleep,
+# expenses, two pages a week, books. `rmsend journal 2027-01` makes one.
+# [journal]
+# folder = "/Journal"
+# habits = ["Read", "Exercise", "Water", "Sleep 8"]          # up to 20
+# categories = { I = "Income", H = "Housing", G = "Groceries", O = "Other" }
+# books = 4                  # book pages
+# expense_pages = 2          # ledger pages
+# colours = { money = "#1f7a4d", categories = { I = "#1f7a4d" } }   # change any colour
+# name = "{month_name} {year}"   # the document's name on the device
 '''
 
 
@@ -105,6 +117,7 @@ class Config:
     llama_mmproj: str = ""     # its mmproj file (needed to read handwriting)
     llama_args: list = field(default_factory=lambda: ["-c", "8192", "-ngl", "99"])
     paper: dict = field(default_factory=dict)  # [paper] section, see paper.py
+    journal: dict = field(default_factory=dict)  # [journal] section, see journal.py
 
     @property
     def notebooks_path(self) -> Path:
@@ -142,9 +155,11 @@ def load(path: Path | None = None) -> Config:
                          f"not {cfg.model_start!r}")
     if cfg.format not in ("pdf", "epub"):
         raise ValueError(f"{path}: format must be pdf or epub, not {cfg.format!r}")
+    from .journal import load_settings
     from .paper import load_catalog
     try:
         load_catalog(cfg.paper)
+        load_settings(cfg.journal)
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}") from exc
     return cfg

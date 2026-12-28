@@ -21,6 +21,7 @@ rmsend setup      pair with the reMarkable cloud (once)
 rmsend doctor     check that everything rmsend needs is installed
 rmsend pull       bring highlights and handwriting back into the vault
 rmsend paper [EDITION]   today's bundle of news articles (see rmsend paper -h)
+rmsend journal [MONTH]   a month of planner pages to write on (see rmsend journal -h)
 rmsend queue URL  save an article for the next paper
 rmsend schedule install|status|remove   make papers on time (launchd on macOS, systemd on Linux)
 """
@@ -364,6 +365,37 @@ def paper_command(argv: list[str], cfg) -> int:
     return 1 if failed else 0
 
 
+def journal_command(argv: list[str], cfg) -> int:
+    from . import journal
+
+    p = argparse.ArgumentParser(
+        prog="rmsend journal",
+        description="Make a month of journal pages (calendar and goals, habits, sleep, "
+                    "expenses, weeks, books) and send it.",
+        epilog=f"Habits, categories and more: [journal] in {config_mod.CONFIG_PATH}.")
+    p.add_argument("month", nargs="?", default="this",
+                   help="2026-12, 12 (this year), this (default) or next")
+    p.add_argument("-d", "--device", choices=sorted(devices.DEVICES),
+                   help="screen to size the pages for (default: the config's)")
+    p.add_argument("--ink", choices=ink.MODES,
+                   help="contrast (default: the config's ink, normally vivid)")
+    _destination(p)
+    args = p.parse_args(argv)
+    settings = journal.load_settings(cfg.journal)
+    year, month = journal.parse_month(args.month)
+    device = devices.get(args.device or cfg.device)
+    print(journal.title_for(settings, year, month))
+    try:
+        out = journal.build(settings, year, month, cfg.output_path / "journal", device,
+                            args.ink or cfg.ink)
+        print(f"  file: {out}")
+        print(f"  {send(out, args.upload or cfg.upload, args.folder or settings.folder)}")
+    except (render.RenderError, upload.UploadError, OSError) as exc:
+        print(f"  error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def queue_command(argv: list[str], cfg) -> int:
     from . import paper
 
@@ -455,7 +487,8 @@ def main(argv: list[str] | None = None) -> int:
         return doctor()
     if argv[:1] == ["pull"]:
         return pull_command(argv[1:], cfg)
-    commands = {"paper": paper_command, "queue": queue_command, "schedule": schedule_command}
+    commands = {"paper": paper_command, "journal": journal_command, "queue": queue_command,
+                "schedule": schedule_command}
     if argv[:1] and argv[0] in commands:
         try:
             return commands[argv[0]](argv[1:], cfg)

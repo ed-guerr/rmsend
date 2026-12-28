@@ -20,6 +20,7 @@ rmsend is an independent project, not affiliated with or endorsed by reMarkable 
 | read a book or technical PDF at print size | `rmsend book.pdf --sideways` | [Books](#books-and-one-column-pdfs---sideways) |
 | make faint text and washed-out colours stand out | automatic (`ink`) | [Text contrast](#text-contrast---ink) |
 | get a morning bundle of tech or world news | `rmsend paper` | [Daily paper](#daily-paper-rmsend-paper) |
+| keep a monthly journal: habits, sleep, expenses, weeks, books | `rmsend journal` | [Journal](#journal-rmsend-journal) |
 | get your highlights and handwriting into your notes | `rmsend pull` | [Bringing notes back](#bringing-notes-back-rmsend-pull) |
 
 ## Contents
@@ -28,6 +29,7 @@ rmsend is an independent project, not affiliated with or endorsed by reMarkable 
 - [How rmsend works](#how-rmsend-works)
 - [Sending things: `rmsend URL|FILE`](#sending-things-rmsend-urlfile)
 - [Daily paper: `rmsend paper`](#daily-paper-rmsend-paper)
+- [Journal: `rmsend journal`](#journal-rmsend-journal)
 - [Bringing notes back: `rmsend pull`](#bringing-notes-back-rmsend-pull)
 - [Configuration](#configuration)
 - [Command reference](#command-reference)
@@ -660,10 +662,66 @@ own pages. Articles you didn't mark leave no note. These copies are kept for
 | `--due` | make the scheduled editions that are due (what the schedule runs) |
 | `--cloud`, `--usb`, `--no-upload` | where it goes (default: `upload`); with `--no-upload` nothing is marked as sent |
 | `-f`, `--folder FOLDER` | device folder (default: `[paper] folder`, `/Daily`) |
+| `rmsend journal [MONTH]` | make and send a month of journal pages ([settings](#journal-rmsend-journal)) |
 | `rmsend queue URL ...` | save articles for the next paper |
 | `-e`, `--edition NAME` | only for that edition's next paper |
 | `--list` / `--clear` | show / forget what's saved |
 | `rmsend schedule install\|status\|remove` | turn the schedule on, check it, turn it off |
+
+---
+
+## Journal: `rmsend journal`
+
+A month of planner pages to write on with the pen, with the real dates printed:
+
+```
+rmsend journal 2027-01      # or: 1 (this year), this (default), next
+```
+
+| Pages | What's on them |
+|---|---|
+| Month | a large calendar (tap a day to go to its week) and a small goals / accomplished table |
+| Habits | your habits across the top, written sideways, and the days down the side: mark an X |
+| Sleep | 8 pm to 10 am across the top: shade the hours you slept; an hours column |
+| Expenses | a lined ledger (date, item, category letter, amount) with the category legend |
+| Weeks | two pages a week: four to-do checkboxes and lines for what happened, each day; notes |
+| Books | one book a page: a box for the cover with five stars under it; title, author, dates and a progress bar beside it; lines for your thoughts |
+
+Every page has tabs along the top (Month, Habits, Sleep, Money, the weeks,
+Books) that jump to that page. Each section has its own colour, and so does
+each week: its tab, its page titles, and its weekend on the calendar
+match. Expense categories are colour-coded too, with income always
+green. Change any of them with `colours` (sections `month`, `habits`, `sleep`,
+`money`, `books`; a list for `weeks`; `categories` by letter).
+
+The file is a PDF, so it uploads like anything else (to `/Journal` by
+default) and you write on it like a notebook. Text and lines are bold, and
+the pages go through the same contrast step as everything else (`ink`,
+vivid by default; `--ink` to change it for one month). Months are sized for
+the Move, or the Paper Pro with `--device pro`.
+
+Set it up under `[journal]`:
+
+```toml
+[journal]
+folder = "/Journal"
+habits = ["Guitar", "Gym", "8k Steps", "Vitamins", "Bed @ 10", "Phone Use"]   # up to 20
+categories = { I = "Income", H = "Housing", G = "Groceries", D = "Dining", O = "Other" }
+books = 4              # book pages
+expense_pages = 2      # ledger pages
+colours = { month = "#2f6f73", weeks = ["#d4570f", "#b3202a"], categories = { I = "#1f7a4d" } }
+name = "{month_name} {year}"   # the document's name; {month} is 01–12
+```
+
+| Option | Effect |
+|---|---|
+| `MONTH` | `2026-12`, `12` (this year), `this` (default) or `next` |
+| `--no-upload` / `--usb` / `-f FOLDER` | only make the file (in `output_dir/journal/`), send over USB, or another folder |
+| `-d`, `--device move\|pro` | screen to size the pages for |
+| `--ink normal\|dark\|bold\|vivid` | contrast (default: the config's `ink`) |
+
+A month that is already on the device is never replaced: a second upload
+arrives as "December 2026 (2)".
 
 ---
 
@@ -932,6 +990,7 @@ min_points = 400
 |---|---|
 | `rmsend URL\|FILE ...` | send articles, notes, PDFs or EPUBs ([options](#all-options-for-rmsend-urlfile)) |
 | `rmsend paper [EDITION ...]` | make and send a daily paper ([options](#options-for-rmsend-paper-queue-and-schedule)) |
+| `rmsend journal [MONTH]` | make and send a month of journal pages ([settings](#journal-rmsend-journal)) |
 | `rmsend queue URL ...` | save articles for the next paper |
 | `rmsend schedule install\|status\|remove` | make papers on a schedule |
 | `rmsend pull [NAME ...]` | bring highlights, margin notes and notebooks into the vault ([options](#bringing-notes-back-rmsend-pull)) |
@@ -947,7 +1006,7 @@ Every command takes `-h` for its help.
 | Path | What's there |
 |---|---|
 | `~/.config/rmsend/config.toml` | your settings |
-| `~/Documents/rmsend/` (`output_dir`) | every PDF and EPUB rmsend made, papers included |
+| `~/Documents/rmsend/` (`output_dir`) | every PDF and EPUB rmsend made, papers included; journals in `journal/` |
 | `markdown_dir` and its `attachments/` | saved articles and their images; pulled highlights |
 | `notebooks_dir` | pulled handwritten notebooks |
 | `~/.local/state/rmsend/pull.json` | what `pull` has seen, and cached transcriptions |
