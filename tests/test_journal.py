@@ -42,7 +42,7 @@ def test_weeks_and_pages():
     assert journal.weeks_in(2026, 8) == 6       # Sat 1st .. Mon 31st
     assert journal.weeks_in(2026, 2) == 5       # Sun 1st, 28 days
     assert journal.weeks_in(2027, 2) == 4       # Mon 1st, 28 days
-    assert journal.page_count(s, 2027, 1) == 3 + 2 + 10 + 4
+    assert journal.page_count(s, 2027, 1) == 3 + 3 + 10 + 6
 
 
 @pytest.mark.parametrize("year,month", [(2026, 12), (2026, 8), (2027, 2)])

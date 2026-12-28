@@ -707,8 +707,8 @@ Set it up under `[journal]`:
 folder = "/Journal"
 habits = ["Guitar", "Gym", "8k Steps", "Vitamins", "Bed @ 10", "Phone Use"]   # up to 20
 categories = { I = "Income", H = "Housing", G = "Groceries", D = "Dining", O = "Other" }
-books = 4              # book pages
-expense_pages = 2      # ledger pages
+books = 6              # book pages
+expense_pages = 3      # ledger pages
 colours = { month = "#2f6f73", weeks = ["#d4570f", "#b3202a"], categories = { I = "#1f7a4d" } }
 name = "{month_name} {year}"   # the document's name; {month} is 01–12
 ```

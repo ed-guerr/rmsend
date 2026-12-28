@@ -43,8 +43,8 @@ HEX = re.compile(r"#[0-9a-fA-F]{6}")
 class Settings:
     habits: list = field(default_factory=lambda: list(HABITS))
     categories: dict = field(default_factory=lambda: dict(CATEGORIES))  # letter -> name
-    books: int = 4             # book pages, one book each
-    expense_pages: int = 2     # ledger pages
+    books: int = 6             # book pages, one book each
+    expense_pages: int = 3     # ledger pages
     folder: str = "/Journal"   # device folder
     colours: dict = field(default_factory=dict)   # overrides for COLOURS, plus categories
     name: str = "{month_name} {year}"   # the document's name on the device

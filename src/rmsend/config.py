@@ -90,8 +90,8 @@ ocr_api_key_env = "LM_API_TOKEN"
 # folder = "/Journal"
 # habits = ["Read", "Exercise", "Water", "Sleep 8"]          # up to 20
 # categories = { I = "Income", H = "Housing", G = "Groceries", O = "Other" }
-# books = 4                  # book pages
-# expense_pages = 2          # ledger pages
+# books = 6                  # book pages
+# expense_pages = 3          # ledger pages
 # colours = { money = "#1f7a4d", categories = { I = "#1f7a4d" } }   # change any colour
 # name = "{month_name} {year}"   # the document's name on the device
 '''
