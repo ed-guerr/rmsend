@@ -21,6 +21,7 @@ rmsend is an independent project, not affiliated with or endorsed by reMarkable 
 | make faint text and washed-out colours stand out | automatic (`ink`) | [Text contrast](#text-contrast---ink) |
 | get a morning bundle of tech or world news | `rmsend paper` | [Daily paper](#daily-paper-rmsend-paper) |
 | keep a monthly journal: habits, sleep, expenses, weeks, books | `rmsend journal` | [Journal](#journal-rmsend-journal) |
+| write ideas, decisions or book notes on forms made from your note templates | `rmsend forms` | [Forms](#forms-rmsend-forms) |
 | get your highlights and handwriting into your notes | `rmsend pull` | [Bringing notes back](#bringing-notes-back-rmsend-pull) |
 
 ## Contents
@@ -30,6 +31,7 @@ rmsend is an independent project, not affiliated with or endorsed by reMarkable 
 - [Sending things: `rmsend URL|FILE`](#sending-things-rmsend-urlfile)
 - [Daily paper: `rmsend paper`](#daily-paper-rmsend-paper)
 - [Journal: `rmsend journal`](#journal-rmsend-journal)
+- [Forms: `rmsend forms`](#forms-rmsend-forms)
 - [Bringing notes back: `rmsend pull`](#bringing-notes-back-rmsend-pull)
 - [Configuration](#configuration)
 - [Command reference](#command-reference)
@@ -662,7 +664,6 @@ own pages. Articles you didn't mark leave no note. These copies are kept for
 | `--due` | make the scheduled editions that are due (what the schedule runs) |
 | `--cloud`, `--usb`, `--no-upload` | where it goes (default: `upload`); with `--no-upload` nothing is marked as sent |
 | `-f`, `--folder FOLDER` | device folder (default: `[paper] folder`, `/Daily`) |
-| `rmsend journal [MONTH]` | make and send a month of journal pages ([settings](#journal-rmsend-journal)) |
 | `rmsend queue URL ...` | save articles for the next paper |
 | `-e`, `--edition NAME` | only for that edition's next paper |
 | `--list` / `--clear` | show / forget what's saved |
@@ -742,6 +743,72 @@ shows when the next one is due.
 
 A month that is already on the device is never replaced: a second upload
 arrives as "December 2026 (2)".
+
+---
+
+## Forms: `rmsend forms`
+
+Your note templates (Obsidian templates such as `Templ_Idea.md`), made into
+pages to write on. Each form goes into its own folder on the device:
+
+```
+/Forms
+├── Ideas/       + New Idea
+├── Research/    + New Research
+├── Decisions/   + New Decision
+├── Books/       + New Book
+└── Projects/    + New Project
+```
+
+To write a note, duplicate "+ New Idea" on the Move, rename the copy (for
+example "Idea - Looper pedal") and write on it. The form itself stays blank,
+ready for the next one.
+
+```sh
+rmsend forms              # make every form and send the ones that changed
+rmsend forms idea book    # only these
+rmsend forms --list       # what each form holds, page by page
+```
+
+How a template becomes a form:
+
+| In the template | On the form |
+|---|---|
+| `# {{title}}` | a title line on the first page |
+| front matter like `author:` | a field on the first page |
+| `rating:` | five stars |
+| `status: active # Options: active closed` | a box for each option |
+| `type`, `tags`, `date`, `created`, values with `{{…}}` | left out: rmsend fills them in |
+| a callout before the first section (`>[!summary] One sentence`) | two lines on the first page |
+| `## Section` | a page of its own (the first one shares the title page) |
+| `- [ ] Task` lines with names | boxes to tick, on the first page |
+| an empty `- [ ]` | a page of to-do rows |
+| `1.` `2.` `3.` or named items (`- Option A`) | the page split into one part each |
+| `- [[ProjectName]]` | a field for the link at the top of the section |
+
+Numbered tabs along the top link the pages. Each form's PDF carries its
+template and the position of every section, so any copy can still be read
+section by section after the template changes.
+
+```toml
+[forms]
+templates = "~/Notes/Templates"     # your templates folder ("" = rmsend's own)
+folder = "/Forms"
+
+[forms.types]                       # name = template file, device folder, colour
+Idea = { template = "Templ_Idea", folder = "Ideas" }
+Decision = { template = "Templ_Decision", folder = "Decisions", colour = "#b3202a" }
+```
+
+Without `[forms]`, rmsend uses its own Idea, Research, Decision, Book and
+Project templates. A form is sent again only when its template (or the device
+or `ink`) changes; `--again` sends it anyway. A new version arrives next to the
+old one ("+ New Idea (2)"), so delete the old one yourself. rmsend never
+changes or deletes anything on the device.
+
+Filled-in copies coming back as notes (each section under its heading in a
+note made from the template) is the next step for `rmsend pull`; see the
+[Roadmap](#roadmap).
 
 ---
 
@@ -1011,6 +1078,7 @@ min_points = 400
 | `rmsend URL\|FILE ...` | send articles, notes, PDFs or EPUBs ([options](#all-options-for-rmsend-urlfile)) |
 | `rmsend paper [EDITION ...]` | make and send a daily paper ([options](#options-for-rmsend-paper-queue-and-schedule)) |
 | `rmsend journal [MONTH]` | make and send a month of journal pages ([settings](#journal-rmsend-journal)) |
+| `rmsend forms [FORM ...]` | make your note templates into forms and send them ([settings](#forms-rmsend-forms)) |
 | `rmsend queue URL ...` | save articles for the next paper |
 | `rmsend schedule install\|status\|remove` | make papers on a schedule |
 | `rmsend pull [NAME ...]` | bring highlights, margin notes and notebooks into the vault ([options](#bringing-notes-back-rmsend-pull)) |
@@ -1026,11 +1094,12 @@ Every command takes `-h` for its help.
 | Path | What's there |
 |---|---|
 | `~/.config/rmsend/config.toml` | your settings |
-| `~/Documents/rmsend/` (`output_dir`) | every PDF and EPUB rmsend made, papers included; journals in `journal/` |
+| `~/Documents/rmsend/` (`output_dir`) | every PDF and EPUB rmsend made, papers included; journals in `journal/`, forms in `forms/` |
 | `markdown_dir` and its `attachments/` | saved articles and their images; pulled highlights |
 | `notebooks_dir` | pulled handwritten notebooks |
 | `~/.local/state/rmsend/pull.json` | what `pull` has seen, and cached transcriptions |
 | `~/.local/state/rmsend/paper.json` | links already sent, your queue, schedule results |
+| `~/.local/state/rmsend/forms.json` | which version of each form was sent |
 | `~/.local/state/rmsend/papers/` | each paper's article copies, for `pull` (kept 90 days) |
 | `~/.local/state/rmsend/paper.log` | the schedule's output |
 | `~/Library/LaunchAgents/com.rmsend.paper.plist` (macOS) | the schedule's job (after `rmsend schedule install`) |
@@ -1151,6 +1220,8 @@ uv run pytest
 
 Next:
 
+- **Forms back as notes:** `pull` reads each section of a filled-in form copy
+  and writes it under that heading in a note made from the template.
 - **Route notebook pages by tag:** a page tagged `idea`, `decision` or
   `research` becomes its own note, built from a template in your vault.
 - **Sketches → Mermaid diagrams.**

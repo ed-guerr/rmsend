@@ -98,6 +98,18 @@ ocr_api_key_env = "LM_API_TOKEN"
 # year_pages = true          # January: the year at a glance and the year's goals
 # schedule = "monthly 25 08:00"   # make next month on the 25th (rmsend schedule install)
 # holidays = ["US"]          # public holidays on the calendar: ["US-CA"], ["MX"], ["US", "MX"]
+
+# --- rmsend forms -----------------------------------------------------------
+# Note templates as pages to write on: the title and fields first, then a page
+# per ## section. On the device, duplicate "+ New Idea" and write on the copy.
+# Without [forms], rmsend's own Idea, Research, Decision, Book and Project.
+# [forms]
+# templates = "~/Notes/Templates"     # your Obsidian templates folder
+# folder = "/Forms"                   # each form gets a folder under this
+#
+# [forms.types]                       # name = template file, device folder, colour
+# Idea = { template = "Templ_Idea", folder = "Ideas" }
+# Decision = { template = "Templ_Decision", folder = "Decisions", colour = "#b3202a" }
 '''
 
 
@@ -122,6 +134,7 @@ class Config:
     llama_args: list = field(default_factory=lambda: ["-c", "8192", "-ngl", "99"])
     paper: dict = field(default_factory=dict)  # [paper] section, see paper.py
     journal: dict = field(default_factory=dict)  # [journal] section, see journal.py
+    forms: dict = field(default_factory=dict)  # [forms] section, see forms.py
 
     @property
     def notebooks_path(self) -> Path:
@@ -159,11 +172,13 @@ def load(path: Path | None = None) -> Config:
                          f"not {cfg.model_start!r}")
     if cfg.format not in ("pdf", "epub"):
         raise ValueError(f"{path}: format must be pdf or epub, not {cfg.format!r}")
+    from . import forms
     from .journal import load_settings
     from .paper import load_catalog
     try:
         load_catalog(cfg.paper)
         load_settings(cfg.journal)
+        forms.load_settings(cfg.forms)
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}") from exc
     return cfg

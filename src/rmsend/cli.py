@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import sys
 import tempfile
@@ -22,6 +23,7 @@ rmsend doctor     check that everything rmsend needs is installed
 rmsend pull       bring highlights and handwriting back into the vault
 rmsend paper [EDITION]   today's bundle of news articles (see rmsend paper -h)
 rmsend journal [MONTH]   a month of planner pages to write on (see rmsend journal -h)
+rmsend forms [FORM]      note templates as forms to duplicate and write on (see rmsend forms -h)
 rmsend queue URL  save an article for the next paper
 rmsend schedule install|status|remove   make papers on time (launchd on macOS, systemd on Linux)
 """
@@ -409,6 +411,76 @@ def make_journal(cfg, year: int, month: int, how: str | None = None, folder: str
     return True, title
 
 
+def forms_command(argv: list[str], cfg) -> int:
+    from . import forms, paper
+
+    p = argparse.ArgumentParser(
+        prog="rmsend forms",
+        description="Make your note templates into forms and send each to its folder under "
+                    "/Forms. On the device, duplicate a form, rename the copy and write on it.",
+        epilog=f"Templates and folders: [forms] in {config_mod.CONFIG_PATH}.")
+    p.add_argument("names", nargs="*", metavar="FORM", help="only these forms (default: all)")
+    p.add_argument("--list", action="store_true", help="list the forms and their sections")
+    p.add_argument("--again", action="store_true",
+                   help="send forms even if they haven't changed since they were last sent")
+    p.add_argument("-d", "--device", choices=sorted(devices.DEVICES),
+                   help="screen to size the pages for (default: the config's)")
+    p.add_argument("--ink", choices=ink.MODES,
+                   help="contrast (default: the config's ink, normally vivid)")
+    _destination(p)
+    args = p.parse_args(argv)
+    settings = forms.load_settings(cfg.forms)
+    try:
+        chosen = [forms.find_type(settings, n) for n in args.names] or settings.types
+    except ValueError as exc:
+        print(f"rmsend forms: {exc}", file=sys.stderr)
+        return 2
+    if args.list:
+        for t in chosen:
+            try:
+                tpl = forms.parse(forms.template_text(settings, t))
+            except ValueError as exc:
+                print(f"{t.name}: {exc}")
+                continue
+            print(f"{t.name}  ({t.template} -> {forms.device_folder(settings, t)})")
+            for f in tpl.fields:
+                print(f"    field   {f.label}" + (f" ({' / '.join(f.options)})" if f.options else ""))
+            for sec in tpl.sections:
+                print(f"    {'page   ' if not sec.lead and sec.kind != 'checks' else 'page 1 '} "
+                      f"{sec.name}" + (f"  [{', '.join(sec.items)}]" if sec.items else ""))
+        return 0
+    how = args.upload or cfg.upload
+    device = devices.get(args.device or cfg.device)
+    ink_mode = args.ink or cfg.ink
+    state_path = paper.state_dir() / "forms.json"
+    try:
+        state = json.loads(state_path.read_text())
+    except (OSError, ValueError):
+        state = {}
+    sent = state.setdefault("sent", {})
+    failed = 0
+    for t in chosen:
+        print(t.name)
+        try:
+            text = forms.template_text(settings, t)
+            mark = forms.fingerprint(text, device, ink_mode, t)
+            where = forms.device_folder(settings, t)
+            out = forms.build(settings, t, cfg.output_path / "forms", device, ink_mode)
+            print(f"  file: {out}")
+            if how != "none" and sent.get(f"{where}/{t.name}") == mark and not args.again:
+                print(f"  unchanged since it was sent to {where} (--again to send it anyway)")
+                continue
+            print(f"  {send(out, how, where)}")
+            if how != "none":
+                sent[f"{where}/{t.name}"] = mark
+                state_path.parent.mkdir(parents=True, exist_ok=True)
+                state_path.write_text(json.dumps(state, indent=1))
+        except (render.RenderError, upload.UploadError, OSError, ValueError) as exc:
+            print(f"  error: {exc}", file=sys.stderr)
+            failed += 1
+    return 1 if failed else 0
+
+
 def due_journal(cfg, state: dict, now) -> bool | None:
     """The scheduled journal (`[journal] schedule`), if its time has come:
     made once for the coming month, never twice. None if it wasn't due."""
@@ -538,7 +610,8 @@ def main(argv: list[str] | None = None) -> int:
         return doctor()
     if argv[:1] == ["pull"]:
         return pull_command(argv[1:], cfg)
-    commands = {"paper": paper_command, "journal": journal_command, "queue": queue_command,
+    commands = {"paper": paper_command, "journal": journal_command, "forms": forms_command,
+                "queue": queue_command,
                 "schedule": schedule_command}
     if argv[:1] and argv[0] in commands:
         try:
