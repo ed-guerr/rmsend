@@ -51,12 +51,15 @@ class Settings:
     review: bool = True        # a month review page after the calendar
     year_pages: bool = True    # January: the year at a glance and the year's goals
     schedule: str = ""         # e.g. "monthly 25 08:00": make the coming month then
+    holidays: list = field(default_factory=list)   # countries, e.g. ["US"] or ["US-CA", "MX"]
 
 
 def load_settings(data: dict | None) -> Settings:
     data = dict(data or {})
     if "colors" in data:
         data["colours"] = data.pop("colors")
+    if isinstance(data.get("holidays"), str):
+        data["holidays"] = [data["holidays"]] if data["holidays"] else []
     known = {f.name for f in fields(Settings)}
     unknown = set(data) - known
     if unknown:
@@ -75,6 +78,8 @@ def load_settings(data: dict | None) -> Settings:
         value = getattr(s, key)
         if not isinstance(value, int) or not low <= value <= high:
             raise ValueError(f"[journal]: {key} must be a whole number from {low} to {high}")
+    for code in s.holidays:
+        _holiday_calendar(code, 2026)   # raises ValueError for an unknown country
     for key in ("review", "year_pages"):
         if not isinstance(getattr(s, key), bool):
             raise ValueError(f"[journal]: {key} must be true or false")
@@ -133,6 +138,44 @@ def parse_month(text: str | None, today: dt.date | None = None) -> tuple[int, in
     raise ValueError(f"month should look like 2026-12, 12, this or next, not {text!r}")
 
 
+# Shorter names, to fit a calendar square.
+SHORT = {"Martin Luther King Jr. Day": "MLK Day", "Washington's Birthday": "Presidents' Day",
+         "Juneteenth National Independence Day": "Juneteenth", "Thanksgiving Day": "Thanksgiving",
+         "(observed)": "(obs.)"}
+
+
+def _holiday_calendar(code: str, year: int):
+    import holidays
+
+    if not isinstance(code, str) or not code:
+        raise ValueError('[journal]: holidays lists country codes, e.g. ["US"] or ["US-CA"]')
+    country, _, subdiv = code.upper().partition("-")
+    try:
+        return holidays.country_holidays(country, subdiv=subdiv or None, years=year)
+    except NotImplementedError:
+        raise ValueError(f"[journal]: no holidays known for {code!r} (use a code like US, "
+                         f"MX, IN or GB, or US-CA for a state)") from None
+
+
+def holiday_names(s: Settings, years: list[int]) -> dict[str, str]:
+    """Public holidays of the chosen countries: {"2026-12-25": "Christmas Day"}."""
+    out: dict[str, list[str]] = {}
+    for code in s.holidays:
+        for year in years:
+            for day, name in _holiday_calendar(code, year).items():
+                for long, short in SHORT.items():
+                    name = name.replace(long, short)
+                names = out.setdefault(day.isoformat(), [])
+                if name not in names:
+                    names.append(name)
+    return {day: " / ".join(names) for day, names in sorted(out.items())}
+
+
+def review_in(s: Settings, month: int) -> bool:
+    """The month review page; January has the year pages instead."""
+    return s.review and month != 1
+
+
 def coming_month(today: dt.date) -> tuple[int, int]:
     """The month a scheduled journal is for: this one in its first half (a
     schedule on the 1st), the next one after that (on the 25th, say)."""
@@ -149,10 +192,11 @@ def weeks_in(year: int, month: int) -> int:
 
 
 def page_count(s: Settings, year: int, month: int) -> int:
-    """January's year pages, the calendar and its review, habits, sleep, the
+    """January's year pages, the calendar and its review (not in January), habits, sleep, the
     ledger, two pages a week, the books."""
     year_pages = 2 if s.year_pages and month == 1 else 0
-    return year_pages + 3 + s.review + s.expense_pages + 2 * weeks_in(year, month) + s.books
+    return (year_pages + 3 + review_in(s, month) + s.expense_pages + 2 * weeks_in(year, month)
+            + s.books)
 
 
 def build(s: Settings, year: int, month: int, out_dir: Path,
@@ -166,7 +210,8 @@ def build(s: Settings, year: int, month: int, out_dir: Path,
     data = {
         "year": year, "month": month, "title": title, "colours": colours_for(s), "habits": s.habits,
         "categories": [[k, v, c] for (k, v), c in zip(s.categories.items(), category_colours(s))],
-        "books": s.books, "expense_pages": s.expense_pages, "review": s.review,
+        "books": s.books, "expense_pages": s.expense_pages, "review": review_in(s, month),
+        "holidays": holiday_names(s, [year - 1, year, year + 1]),
         "year_pages": s.year_pages and month == 1,
         "page": {"width": device.width_mm, "height": device.height_mm, "x": device.margin_x_mm,
                  "top": device.margin_top_mm, "bottom": device.margin_bottom_mm},

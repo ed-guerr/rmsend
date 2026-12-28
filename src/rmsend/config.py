@@ -97,6 +97,7 @@ ocr_api_key_env = "LM_API_TOKEN"
 # review = true              # a month review page after the calendar
 # year_pages = true          # January: the year at a glance and the year's goals
 # schedule = "monthly 25 08:00"   # make next month on the 25th (rmsend schedule install)
+# holidays = ["US"]          # public holidays on the calendar: ["US-CA"], ["MX"], ["US", "MX"]
 '''
 
 

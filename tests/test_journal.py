@@ -42,7 +42,7 @@ def test_weeks_and_pages():
     assert journal.weeks_in(2026, 8) == 6       # Sat 1st .. Mon 31st
     assert journal.weeks_in(2026, 2) == 5       # Sun 1st, 28 days
     assert journal.weeks_in(2027, 2) == 4       # Mon 1st, 28 days
-    assert journal.page_count(s, 2027, 1) == 2 + 4 + 3 + 10 + 6   # January has the year pages
+    assert journal.page_count(s, 2027, 1) == 2 + 3 + 3 + 10 + 6   # January: year pages, no review
     assert journal.page_count(s, 2026, 12) == 4 + 3 + 10 + 6
     lean = journal.load_settings({"review": False, "year_pages": False})
     assert journal.page_count(lean, 2027, 1) == 3 + 3 + 10 + 6
@@ -73,7 +73,8 @@ def test_build_has_every_page_and_working_links(tmp_path, year, month):
     # every page's tabs link inside the document; the calendar links each day
     tabs = 5 + weeks
     cal = 2 if month == 1 else 0           # January starts with the year pages
-    habits = cal + 2                       # after the calendar and its review
+    review = month != 1                    # ...and has no month review
+    habits = cal + 1 + review              # after the calendar and its review
     first_week = habits + 2 + s.expense_pages
     for page in doc:
         targets = [link["page"] for link in page.get_links()]
@@ -81,8 +82,8 @@ def test_build_has_every_page_and_working_links(tmp_path, year, month):
             first_week + 2 * i for i in range(weeks)] + [first_week + 2 * weeks]
     # each calendar day goes to its week, then "Month review" to the review
     links = [link["page"] for link in doc[cal].get_links()[tabs:]]
-    assert links == [first_week + 2 * (i // 7) for i in range(7 * weeks)] + [cal + 1]
-    assert "review" in doc[cal + 1].get_text()
+    assert links == [first_week + 2 * (i // 7) for i in range(7 * weeks)] + [cal + 1] * review
+    assert ("review" in doc[cal + 1].get_text()) == review
     assert "Days" in doc[habits].get_text() and "Average" in doc[habits + 1].get_text()
     if month == 1:
         assert "goals" in doc[1].get_text() and "December" in doc[0].get_text()
@@ -129,3 +130,25 @@ def test_scheduled_journal_made_once_for_the_coming_month(isolated_config, monke
     state["scheduled"].clear()   # even if the schedule forgot, the month isn't made twice
     assert cli.due_journal(cfg, state, dt.datetime(2026, 12, 25, 11, tzinfo=tz)) is True
     assert len(sent) == 1 and state["journals"] == ["2027-01"]
+
+
+def test_holidays():
+    s = journal.load_settings({"holidays": "US"})
+    names = journal.holiday_names(s, [2027])
+    assert names["2027-01-18"] == "MLK Day" and names["2027-11-25"] == "Thanksgiving"
+    assert names["2027-07-05"] == "Independence Day (obs.)"
+    both = journal.load_settings({"holidays": ["US", "MX"]})
+    assert len(journal.holiday_names(both, [2027])) > len(names)      # Mexico's days added
+    assert journal.holiday_names(journal.load_settings({}), [2027]) == {}
+    with pytest.raises(ValueError, match="holidays"):
+        journal.load_settings({"holidays": ["XX"]})
+
+
+def test_holidays_on_the_pages(tmp_path):
+    s = journal.load_settings({"holidays": ["US"]})
+    doc = pymupdf.open(journal.build(s, 2026, 11, tmp_path))
+    calendar = " ".join(doc[0].get_text().split())   # names may wrap in their square
+    assert "Thanksgiving" in calendar and "Veterans Day" in calendar
+    week = next(p for p in doc if "THU 26" in p.get_text())
+    assert "Thanksgiving" in week.get_text()
+    assert doc.page_count == journal.page_count(s, 2026, 11)

@@ -681,8 +681,8 @@ rmsend journal 2027-01      # or: 1 (this year), this (default), next
 | Pages | What's on them |
 |---|---|
 | Year (January only) | the year at a glance (twelve small calendars), then the year's goals with a box for each quarter |
-| Month | a large calendar (tap a day to go to its week) and a small goals / accomplished table |
-| Month review | for the end of the month: how each goal went (done, part, not), average sleep, best habit, needs work, then wins, lessons and next month's focus |
+| Month | a large calendar (tap a day to go to its week), with public holidays if you set `holidays`, and a small goals / accomplished table |
+| Month review (not in January) | for the end of the month: how each goal went (done, part, not), average sleep, best habit, needs work, then wins, lessons and next month's focus |
 | Habits | your habits across the top, written sideways, and the days down the side: mark an X; a last row to count the days for each habit |
 | Sleep | 8 pm to 10 am across the top: shade the hours you slept; an hours column, and a box for the month's average |
 | Expenses | a lined ledger (date, item, category letter, amount) with the category legend |
@@ -716,7 +716,15 @@ name = "{month_name} {year}"   # the document's name; {month} is 01–12
 review = true          # the month review page
 year_pages = true      # January: the year at a glance and the year's goals
 schedule = "monthly 25 08:00"  # make the coming month on the 25th
+holidays = ["US"]      # or ["US-CA"], ["MX"], ["US", "MX"]; [] for none (the default)
 ```
+
+**Holidays.** With `holidays` set, public holidays are named in red on the
+calendar (in their square) and in the day's header on the week pages, and
+their dates are red on January's year page. Any country the
+[holidays](https://pypi.org/project/holidays/) package knows works, with a
+state or province after a dash (`US-CA`, `CA-ON`); days off moved to a
+Friday or Monday show as "(obs.)".
 
 **On a schedule.** With `schedule` set, the same job that makes papers
 (`rmsend schedule install`) makes the journal: on the 25th it makes next

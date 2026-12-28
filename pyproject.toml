@@ -17,6 +17,7 @@ dependencies = [
     "rmscene>=0.8.0",
     "pikepdf>=10.19.0",
     "numpy>=2",
+    "holidays>=0.111",
 ]
 
 [project.scripts]

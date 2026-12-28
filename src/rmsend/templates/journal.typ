@@ -16,6 +16,9 @@
   money: rgb(col.money), books: rgb(col.books))
 #let week-colour(w) = rgb(col.weeks.at(calc.rem(w - 1, col.weeks.len())))
 #let soft(c) = c.lighten(80%)
+#let holiday-colour = rgb("#b3202a")
+// Public holidays by date ("2026-12-25": "Christmas Day"), for the countries in the config.
+#let holiday(d) = cfg.holidays.at(d.display("[year]-[month]-[day]"), default: none)
 #let weekend = rgb("#f3efe6")
 #let faint = luma(140)     // grid lines
 #let thin = 0.6pt
@@ -94,7 +97,10 @@
         let d = i - lead + 1
         let wkend = calc.rem(i, 7) >= 5
         grid.cell(fill: if wkend and d >= 1 and d <= n { soft(C.month) } else { none },
-          if d >= 1 and d <= n { text(4.8pt, str(d)) } else { [] })
+          if d >= 1 and d <= n {
+            let name = holiday(f + duration(days: d - 1))
+            if name != none { text(4.8pt, weight: "bold", fill: holiday-colour, str(d)) } else { text(4.8pt, str(d)) }
+          } else { [] })
       }))
   })
 }
@@ -128,8 +134,15 @@
     let w = calc.floor(i / 7) + 1
     let d = first + duration(days: i - lead)
     grid.cell(fill: if calc.rem(i, 7) >= 5 { soft(week-colour(w)) } else { none },
-      link(label("w" + str(w)), box(width: 100%, height: 100%, inset: 1mm,
-        text(6pt, weight: "bold", fill: if d.month() == month { black } else { luma(140) }, str(d.day())))))
+      link(label("w" + str(w)), box(width: 100%, height: 100%, inset: 1mm, {
+        let name = holiday(d)
+        let ink = if d.month() != month { luma(140) } else if name != none { holiday-colour } else { black }
+        text(6pt, weight: "bold", fill: ink, str(d.day()))
+        if name != none and d.month() == month {
+          v(0.6mm)
+          par(leading: 0.25em, text(4.3pt, weight: "bold", fill: holiday-colour, hyphenate: false, name))
+        }
+      })))
   }))
 #v(4mm)
 #table(columns: (4mm, 1fr, 1fr), rows: (4mm,) + (5.5mm,) * 5, stroke: thin + faint,
@@ -243,6 +256,7 @@
   let body = dayh - 9mm
   block(width: 100%, below: 0.8mm, fill: if d.weekday() >= 6 { weekend } else { soft(c) }, inset: (x: 1.5mm, y: 1mm), radius: 1mm,
     text(6.5pt, weight: "bold", fill: c, upper(d.display("[weekday repr:short] [day padding:none]")))
+    + (if holiday(d) != none { h(1.5mm) + text(5.5pt, weight: "bold", fill: holiday-colour, holiday(d)) })
     + h(1fr) + text(5.5pt, weight: "medium", fill: luma(60), d.display("[month repr:short]")))
   grid(columns: (30%, 70%), rows: (body + 2.5mm,),
     grid.cell(stroke: (right: mid + c), inset: (right: 1.5mm), {
