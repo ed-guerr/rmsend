@@ -159,6 +159,7 @@ class RmDoc:
     tags: list[str]
     pages: list[Page]
     pdf: bytes | None
+    created_ms: int = 0        # when the document (or this copy of it) was made on the device
 
     def pdf_document(self) -> pymupdf.Document | None:
         return pymupdf.open(stream=self.pdf, filetype="pdf") if self.pdf else None
@@ -204,8 +205,12 @@ def load(path: Path | str) -> RmDoc:
                 page.pdf_page = None
 
     tags = [t.get("name", t) if isinstance(t, dict) else t for t in content.get("tags") or []]
+    try:
+        created = int(meta.get("createdTime") or meta.get("lastModified") or 0)
+    except (TypeError, ValueError):
+        created = 0
     return RmDoc(doc_id, meta.get("visibleName", path.stem), content.get("fileType") or "notebook",
-                 tags, pages, pdf)
+                 tags, pages, pdf, created)
 
 
 # ------------------------------------------------------------------- drawing

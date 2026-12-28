@@ -806,9 +806,33 @@ or `ink`) changes; `--again` sends it anyway. A new version arrives next to the
 old one ("+ New Idea (2)"), so delete the old one yourself. rmsend never
 changes or deletes anything on the device.
 
-Filled-in copies coming back as notes (each section under its heading in a
-note made from the template) is the next step for `rmsend pull`; see the
-[Roadmap](#roadmap).
+### Forms back as notes
+
+`rmsend pull` turns every filled-in copy into a note made from the form's
+template, in `notebooks_dir` (or the form's `notes` folder):
+
+- each part of the page is read on its own by the local model, so what you
+  wrote under "Why" lands under `## Why`;
+- ticked boxes come through: options set the field (`status: "closed"`), stars
+  set `rating: 4`, ticked items and to-dos become `- [x]`;
+- empty `- ` lines become one bullet per paragraph, `> [!quote]` gets your
+  quote, numbered items and named parts (`- Option B: …`) get theirs;
+- `{{title}}`, `{{date:…}}` and `{{time:…}}` are filled in (the date is when
+  you duplicated the form), and `remarkable_id` is added to the front matter;
+- a blank page you add after a form's page is more of that page's last section;
+- pictures of the pages are at the end, folded away, to check the reading.
+
+The note is named after the copy, without a leading "Idea - ". A copy left as
+"+ New Idea" is named after the title you wrote. Pulling again updates the note
+until you change it in the vault (ticking `processed`, say): from then on it is
+yours and rmsend leaves it alone, wherever you move it.
+
+```toml
+[forms.types]
+Book = { template = "Templ_Book", folder = "Books", notes = "2 - Source Material" }
+```
+
+`notes` is a folder in your vault (relative to the vault, or a full path).
 
 ---
 
@@ -846,6 +870,8 @@ rmsend pull --no-ocr         # skip handwriting recognition
 - **Handwritten notebooks** become one note each in `notebooks_dir`, page by
   page: the transcription, the page's tags as `#tags`, and a picture.
 - **Daily papers** go article by article (see [Highlights in a paper](#highlights-in-a-paper)).
+- **Filled-in forms** become notes made from their template, each section in
+  its place (see [Forms back as notes](#forms-back-as-notes)).
 
 rmsend writes only between `<!-- rmsend:start -->` and `<!-- rmsend:end -->`
 in a note (plus the highlight marks), and replaces that block on each pull.
@@ -1096,7 +1122,7 @@ Every command takes `-h` for its help.
 | `~/.config/rmsend/config.toml` | your settings |
 | `~/Documents/rmsend/` (`output_dir`) | every PDF and EPUB rmsend made, papers included; journals in `journal/`, forms in `forms/` |
 | `markdown_dir` and its `attachments/` | saved articles and their images; pulled highlights |
-| `notebooks_dir` | pulled handwritten notebooks |
+| `notebooks_dir` | pulled handwritten notebooks and filled-in forms |
 | `~/.local/state/rmsend/pull.json` | what `pull` has seen, and cached transcriptions |
 | `~/.local/state/rmsend/paper.json` | links already sent, your queue, schedule results |
 | `~/.local/state/rmsend/forms.json` | which version of each form was sent |
@@ -1220,8 +1246,6 @@ uv run pytest
 
 Next:
 
-- **Forms back as notes:** `pull` reads each section of a filled-in form copy
-  and writes it under that heading in a note made from the template.
 - **Route notebook pages by tag:** a page tagged `idea`, `decision` or
   `research` becomes its own note, built from a template in your vault.
 - **Sketches → Mermaid diagrams.**

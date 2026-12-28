@@ -15,6 +15,8 @@ Read-only on the device: it uses rmapi find / ls / get, nothing else.
 
 from __future__ import annotations
 
+import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -147,6 +149,33 @@ def paper_manifest(doc: rmdoc.RmDoc) -> dict | None:
     return paper.find_manifest((pdf.metadata or {}).get("subject", ""))
 
 
+def form_layout(doc: rmdoc.RmDoc) -> dict | None:
+    """The layout embedded in a form made by `rmsend forms`, if this is a copy of one."""
+    from . import forms
+
+    pdf = doc.pdf_document()
+    return forms.read_layout(pdf) if pdf is not None else None
+
+
+def find_note_anywhere(near: Path, doc_id: str) -> Path | None:
+    """The note for this document anywhere in the vault (it may have been moved)."""
+    from .notes import _vault_root
+
+    root = _vault_root(near) or near
+    if not root.is_dir():
+        return None
+    for note in root.rglob("*.md"):
+        if ".obsidian" in note.parts or ".trash" in note.parts:
+            continue
+        try:
+            text = note.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if doc_id in text and _front_value(text, "remarkable_id") == doc_id:
+            return note
+    return None
+
+
 def _copy_paper_note(article: dict, folder: Path, note: Path) -> None:
     """Write the article's note as kept with the paper, with its pictures."""
     note.parent.mkdir(parents=True, exist_ok=True)
@@ -240,6 +269,8 @@ class Puller:
     def process(self, path: Path, entry_path: str = "") -> Path | None:
         doc = rmdoc.load(path)
         marked = [p for p in doc.pages if p.has_marks]
+        if doc.file_type == "pdf" and (layout := form_layout(doc)) is not None:
+            return self.form(doc, layout, entry_path) if marked else None
         if not marked:
             if doc.file_type != "notebook":
                 self.clear_marks(doc)
@@ -318,6 +349,81 @@ class Puller:
             text = note.read_text(encoding="utf-8")
             if marks.OLD_MARK.search(text):
                 note.write_text(marks.unmark(text), encoding="utf-8")
+
+    # ------------------------------------------------------------------ forms
+
+    def form(self, doc: rmdoc.RmDoc, meta: dict, entry_path: str) -> Path | None:
+        """A filled-in copy of a form: a note made from the form's template,
+        each part of the page read on its own and put in its place."""
+        from . import formnotes, forms
+
+        kind = meta["type"]
+        if doc.name.startswith(forms.PREFIX):
+            print(f"  ! this is the form itself ({doc.name}): duplicate it before writing, "
+                  "so it stays blank for the next note", file=sys.stderr)
+        unread = False
+
+        def read(lines, short: bool, label: str) -> str:
+            nonlocal unread
+            prompt = (formnotes.field_prompt(kind, label) if short
+                      else formnotes.form_prompt(kind, label))
+            ask = hashlib.sha1(prompt.encode()).hexdigest()[:8]
+            key = f"form:{PROMPT_VERSION}:{ask}:{formnotes.ink_key(lines)}"
+            text = self.read(formnotes.ink_image(lines), prompt, key)
+            if text is None:
+                unread = True
+            return text or ""
+
+        v = formnotes.read_values(meta, doc, read)
+        if unread:
+            self.missed = True
+            print("  handwriting not read yet: the note is made on a later pull", file=sys.stderr)
+            return None
+
+        when = (dt.datetime.fromtimestamp(doc.created_ms / 1000) if doc.created_ms
+                else dt.datetime.now())
+        records = self.state.setdefault("forms", {})
+        rec = records.get(doc.id)
+        note = Path(rec["note"]) if rec and Path(rec["note"]).exists() else None
+        dest = self.form_notes_dir(kind)
+        if note is None:
+            note = find_note_anywhere(dest, doc.id)
+        if note is not None:
+            current = note.read_text(encoding="utf-8")
+            if not rec or hashlib.sha256(current.encode()).hexdigest() != rec.get("hash"):
+                print(f"  {note.name} was changed in the vault since it was pulled: left as is")
+                return note
+        else:
+            name = formnotes.note_name(doc.name, kind, v.title, when)
+            note = webclip.unique_path(dest / webclip.note_filename(name, kind.lower()))
+        if not v.title:
+            v.title = note.stem
+        pdf = doc.pdf_document()
+        pictures = [(page.index + 1, save_image(rmdoc.render_page(doc, page, pdf=pdf), note, doc, page))
+                    for page in doc.pages if page.has_marks]
+        text = formnotes.make_note(meta, v, when, {"remarkable_id": doc.id, "remarkable_form": kind},
+                                   pictures)
+        note.parent.mkdir(parents=True, exist_ok=True)
+        note.write_text(text, encoding="utf-8")
+        records[doc.id] = {"note": str(note), "hash": hashlib.sha256(text.encode()).hexdigest()}
+        print(f"  {kind}: {v.title}")
+        return note
+
+    def form_notes_dir(self, kind: str) -> Path:
+        from . import forms
+        from .notes import _vault_root
+
+        try:
+            types = forms.load_settings(self.cfg.forms).types
+        except ValueError:
+            types = []
+        where = next((t.notes for t in types if t.name == kind), "")
+        if not where:
+            return self.cfg.notebooks_path
+        path = Path(where).expanduser()
+        if path.is_absolute():
+            return path
+        return (_vault_root(self.cfg.notebooks_path) or self.cfg.notebooks_path) / path
 
     def notebook(self, doc: rmdoc.RmDoc, pages: list[rmdoc.Page], entry_path: str) -> Path:
         nb_dir = self.cfg.notebooks_path
