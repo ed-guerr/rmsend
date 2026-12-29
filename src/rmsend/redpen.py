@@ -27,15 +27,16 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import devices, ink, rmdoc
+from . import devices, ink, pagemap
 from .render import _run, _typst_text, require
 
 LAYOUT_VERSION = 1
-SUBJECT = "rmsend-edit"
-EMBED_NAME = "rmsend-edit.json"
+KIND = "edit"
+SUBJECT = pagemap.subject(KIND)
+EMBED_NAME = pagemap.embed_name(KIND)
 FOLDER = "/Edits"
 PREFIX = "Edit - "
-MM_PER_PT = 25.4 / 72
+MM_PER_PT = pagemap.MM_PER_PT
 
 # Page geometry in mm, for a page as wide as the device is tall.
 LEFT = 11.0          # line numbers sit in the margin left of this
@@ -569,8 +570,7 @@ def build(text: str, name: str, out_dir: Path, *, device: devices.Device = devic
                 "words": words, "lines": lines, "labels": labels, "key_page": key_page,
                 "practice": practice or []}
         with pymupdf.open(made) as pdf:
-            pdf.set_metadata({**(pdf.metadata or {}), "subject": SUBJECT, "title": doc_name})
-            pdf.embfile_add(EMBED_NAME, json.dumps(meta).encode("utf-8"), filename=EMBED_NAME)
+            pagemap.embed(pdf, KIND, meta, doc_name)
             pdf.save(tmp / "final.pdf", garbage=3, deflate=True)
         shutil.move(tmp / "final.pdf", out)
     missing = sum(1 for x in words if x is None)
@@ -585,12 +585,7 @@ def sha(text: str) -> str:
 
 def read_layout(pdf) -> dict | None:
     """The embedded layout of an edit document (a pymupdf Document), or None."""
-    if (pdf.metadata or {}).get("subject") != SUBJECT:
-        return None
-    try:
-        return json.loads(pdf.embfile_get(EMBED_NAME))
-    except (ValueError, RuntimeError, KeyError):
-        return None
+    return pagemap.read(pdf, KIND)
 
 
 # ---------------------------------------------------------------------- strokes
@@ -656,11 +651,10 @@ def _dist(a, b) -> float:
 
 
 def page_strokes(meta: dict, page) -> list[Stroke]:
-    cx = meta["page"]["width"] / MM_PER_PT / 2
+    width = pagemap.page_width_pt(meta)
     out = []
     for line in page.pen_lines:
-        pts = [((p.x / rmdoc.SCALE + cx) * MM_PER_PT, p.y / rmdoc.SCALE * MM_PER_PT)
-               for p in line.points]
+        pts = pagemap.line_mm(line, width)
         if pts:
             out.append(Stroke(line, pts))
     return out

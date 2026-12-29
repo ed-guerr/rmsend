@@ -1,10 +1,7 @@
 """Read a reMarkable document (.rmdoc zip from `rmapi get`): pages, ink,
 highlights and tags, and draw pages to images.
 
-Coordinates: the Move stores ink in a 226.85 dpi space whose x origin is the
-horizontal centre of the page. For PDFs that means 1 pt = 226.85/72 units,
-x_ink = (x_pt - page_width_pt / 2) * SCALE and y_ink = y_pt * SCALE.
-(Checked against highlight rectangles on a real Move file, 2026-12-25.)
+Coordinates between ink and the PDF page: see pagemap.py.
 """
 
 from __future__ import annotations
@@ -22,7 +19,8 @@ from PIL import Image, ImageDraw
 from rmscene import read_tree
 from rmscene import scene_items as si
 
-SCALE = 226.85 / 72
+from .pagemap import SCALE, ink_to_pt  # noqa: F401 - SCALE is used from here too
+
 logging.getLogger("rmscene").setLevel(logging.ERROR)
 
 
@@ -279,13 +277,12 @@ def marker_text(page: Page, pdf: pymupdf.Document) -> list[tuple[str, str]]:
     if page.pdf_page is None or page.pdf_page >= len(pdf):
         return []
     src = pdf[page.pdf_page]
-    cx = src.rect.width * SCALE / 2
     words = src.get_text("words")
     passages = []
     for line in page.marker_lines:
         band = pymupdf.Rect()
         for p in line.points:
-            band |= pymupdf.Point((p.x + cx) / SCALE, p.y / SCALE)
+            band |= pymupdf.Point(*ink_to_pt(p.x, p.y, src.rect.width))
         band = band + (-2, -4, 2, 4)
         hit = [w for w in words if pymupdf.Rect(w[:4]).intersects(band)
                and pymupdf.Rect(w[:4]).get_area() > 0

@@ -16,10 +16,9 @@ from dataclasses import dataclass, field
 
 from PIL import Image, ImageDraw
 
-from . import rmdoc
+from . import pagemap, rmdoc
 from .forms import PREFIX
-
-MM_PER_PT = 25.4 / 72
+from .pagemap import MM_PER_PT  # noqa: F401 - kept for callers
 TICK_MAX_MM = 9.0      # a tick or cross is small; a bigger stroke over a box is writing
 
 ZOOM = 1.6             # ink drawn larger than the page: the model reads it much better
@@ -86,10 +85,7 @@ class Part:
 
 def stroke_box(line, page_width_pt: float) -> tuple[float, float, float, float]:
     """A stroke's bounding box in mm on the PDF page."""
-    cx = page_width_pt / 2
-    xs = [(p.x / rmdoc.SCALE + cx) * MM_PER_PT for p in line.points]
-    ys = [p.y / rmdoc.SCALE * MM_PER_PT for p in line.points]
-    return min(xs), min(ys), max(xs), max(ys)
+    return pagemap.line_box_mm(line, page_width_pt)
 
 
 def _overlap(a, b) -> float:
@@ -107,7 +103,7 @@ def _distance(box, x: float, y: float) -> float:
 def sort_strokes(meta: dict, doc: rmdoc.RmDoc) -> list[Part]:
     """Every region of the form, with the pen strokes that belong to it."""
     parts = [Part(i, r) for i, r in enumerate(meta["regions"])]
-    width_pt = meta["page"]["width"] / MM_PER_PT
+    width_pt = pagemap.page_width_pt(meta)
     last_area: Part | None = None
     for page in doc.pages:
         strokes = page.pen_lines

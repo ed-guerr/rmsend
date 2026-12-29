@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from . import marks, rmdoc, upload, webclip
+from . import marks, pagemap, rmdoc, upload, webclip
 from .config import Config
 from .ocr import MARGIN_PROMPT, NOTEBOOK_PROMPT, PROMPT_VERSION, Ocr, OcrError
 
@@ -158,13 +158,11 @@ def form_layout(doc: rmdoc.RmDoc) -> dict | None:
 
 
 def is_red_pen(doc: rmdoc.RmDoc) -> bool:
-    from .redpen import SUBJECT
-
     pdf = doc.pdf_document()
     if pdf is None:
         return False
     with pdf:
-        return (pdf.metadata or {}).get("subject") == SUBJECT
+        return pagemap.kind_of(pdf) == "edit"
 
 
 def find_note_anywhere(near: Path, doc_id: str) -> Path | None:

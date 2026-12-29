@@ -22,12 +22,13 @@ from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 
-from . import devices, ink
+from . import devices, ink, pagemap
 from .render import _run, require
 
 LAYOUT_VERSION = 1
-EMBED_NAME = "rmsend-form.json"
-SUBJECT = "rmsend-form"
+KIND = "form"
+EMBED_NAME = pagemap.embed_name(KIND)
+SUBJECT = pagemap.subject(KIND)
 FOLDER = "/Forms"
 PREFIX = "+ New "
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
@@ -424,8 +425,7 @@ def build(s: Settings, t: FormType, out_dir: Path,
             ink.enhance(made, tmp / "ink.pdf", ink_mode)
             made = tmp / "ink.pdf"
         with pymupdf.open(made) as pdf:
-            pdf.set_metadata({**(pdf.metadata or {}), "subject": SUBJECT, "title": form_name(t)})
-            pdf.embfile_add(EMBED_NAME, json.dumps(meta).encode("utf-8"), filename=EMBED_NAME)
+            pagemap.embed(pdf, KIND, meta, form_name(t))
             pdf.save(tmp / "final.pdf", garbage=3, deflate=True)
         shutil.move(tmp / "final.pdf", out)
     return out
@@ -433,9 +433,4 @@ def build(s: Settings, t: FormType, out_dir: Path,
 
 def read_layout(pdf) -> dict | None:
     """The embedded layout of a form (a pymupdf Document), or None."""
-    if (pdf.metadata or {}).get("subject") != SUBJECT:
-        return None
-    try:
-        return json.loads(pdf.embfile_get(EMBED_NAME))
-    except (ValueError, RuntimeError, KeyError):
-        return None
+    return pagemap.read(pdf, KIND)
