@@ -22,6 +22,7 @@ rmsend is an independent project, not affiliated with or endorsed by reMarkable 
 | get a morning bundle of tech or world news | `rmsend paper` | [Daily paper](#daily-paper-rmsend-paper) |
 | keep a monthly journal: habits, sleep, expenses, weeks, books | `rmsend journal` | [Journal](#journal-rmsend-journal) |
 | write ideas, decisions or book notes on forms made from your note templates | `rmsend forms` | [Forms](#forms-rmsend-forms) |
+| edit a draft on paper with a red pen, then accept the changes | `rmsend edit draft.md` | [Red-pen editing](#red-pen-editing-rmsend-edit) |
 | get your highlights and handwriting into your notes | `rmsend pull` | [Bringing notes back](#bringing-notes-back-rmsend-pull) |
 
 ## Contents
@@ -32,6 +33,7 @@ rmsend is an independent project, not affiliated with or endorsed by reMarkable 
 - [Daily paper: `rmsend paper`](#daily-paper-rmsend-paper)
 - [Journal: `rmsend journal`](#journal-rmsend-journal)
 - [Forms: `rmsend forms`](#forms-rmsend-forms)
+- [Red-pen editing: `rmsend edit`](#red-pen-editing-rmsend-edit)
 - [Bringing notes back: `rmsend pull`](#bringing-notes-back-rmsend-pull)
 - [Configuration](#configuration)
 - [Command reference](#command-reference)
@@ -838,6 +840,83 @@ Book = { template = "Book Template", folder = "Books", notes = "Sources" }
 
 ---
 
+## Red-pen editing: `rmsend edit`
+
+Mark up a draft on paper with ordinary proofreading marks, then bring the
+marks back as changes you accept or skip, one by one. Nothing changes in your
+file until you accept it.
+
+```sh
+rmsend edit "Why I write on paper.md"            # send it to /Edits
+rmsend edit --apply "Why I write on paper.md"    # bring the marks back and review them
+```
+
+The draft arrives as wide pages, to read with the device turned sideways:
+numbered lines with room between them to write, a ¶ number on every
+paragraph, a margin column on the right for notes, and a **New ¶ order** box
+at the top of the first page. Every word on the page is tied to the
+characters of your file it came from (the PDF carries the text and where each
+word is), so a stroke through a word becomes an edit to exactly that word.
+`--apply` fetches only that one document.
+
+| You draw | It becomes |
+|---|---|
+| a line through words | delete them |
+| a line through words, new words above (or in the margin, level with them) | replace them |
+| a caret ‸ between words, words above | insert them |
+| a circle round words, an underline, `[square brackets]`, or a line down the side of paragraphs, plus a margin note | a note on that passage (see below) |
+| a wavy line under words | rephrase them |
+| paragraph numbers in the New ¶ order box (`3 1 2`) | those paragraphs in that order, in their own places |
+| a note in the margin beside a line | a comment on that line |
+
+Margin notes that are instructions:
+
+| Note | What happens |
+|---|---|
+| `rephrase`, `tighten`, `simpler`, `expand`, `awk`, `example?`, `tone: formal` | the local model offers up to three wordings; you pick one, edit it, keep your original or keep the note as a comment |
+| `cut` | delete the passage (a whole paragraph for a line down the side) |
+| `→ after ¶3`, `→ before ¶2`, `move to start`, `→ end` | move the passage there |
+| `stet` | undo the strike-through it's next to |
+| anything else | a comment; in the review you can also ask the model to rewrite the passage following it |
+
+Only the handwritten words go to the local model (the replacement, the
+insertion, the note), each with the printed words round it, so it knows that
+"central" is replacing "very important" in "…paper is a ___ part of…". Lines
+through, carets, circles and the rest are worked out from where the strokes
+sit, with no model. The model's wordings never add facts that aren't in your
+note, and they're labelled as its suggestions.
+
+Ways to review:
+
+```sh
+rmsend edit --apply draft.md            # step through in the terminal: accept, skip, edit
+rmsend edit --apply --critic draft.md   # write every change into the file as CriticMarkup
+rmsend edit --apply --patch draft.md    # print the changes as a diff, change nothing
+rmsend edit --apply --list draft.md     # only list what was found
+```
+
+`--critic` writes suggestions such as `{~~very important~>central~~}`,
+`{--think that--}`, `{++very++}` and `{==notifications==}{>>red pen: which
+ones?<<}`, which Obsidian's CriticMarkup plugins show and let you accept or
+reject in place. In the terminal, accepted comments become
+`<!-- red pen: … -->` after their paragraph, hidden in Obsidian's reading view.
+
+The file is backed up before it's written (in
+`~/.local/state/rmsend/redpen-backup/`). If you changed the file after sending
+it, each change still applies as long as the lines it's on are unchanged; the
+others are listed and left out. Send it again for a second round; words
+changed in the last round show a small ◆.
+
+**Calibrate first.** `rmsend edit --calibrate` sends a practice page that says
+which mark to make where. Mark it up, then `rmsend edit --apply --calibrate`
+scores how well each mark and word was read, from the strokes and the model's
+readings, so the thresholds can be tuned to your handwriting without anyone
+looking at the page.
+
+`rmsend pull` leaves red-pen documents alone.
+
+---
+
 ## Bringing notes back: `rmsend pull`
 
 ```
@@ -1140,6 +1219,7 @@ min_points = 400
 | `rmsend paper [EDITION ...]` | make and send a daily paper ([options](#options-for-rmsend-paper-queue-and-schedule)) |
 | `rmsend journal [MONTH]` | make and send a month of journal pages ([settings](#journal-rmsend-journal)) |
 | `rmsend forms [FORM ...]` | make your note templates into forms and send them ([settings](#forms-rmsend-forms)) |
+| `rmsend edit FILE.md`, `--apply` | send a draft to mark up; bring the marks back as changes to review ([how](#red-pen-editing-rmsend-edit)) |
 | `rmsend queue URL ...` | save articles for the next paper |
 | `rmsend ocr-compare DOCUMENT` | score local models on your handwriting ([how](#which-model-reads-your-writing-best-rmsend-ocr-compare)) |
 | `rmsend schedule install\|status\|remove` | make papers on a schedule |
@@ -1156,12 +1236,13 @@ Every command takes `-h` for its help.
 | Path | What's there |
 |---|---|
 | `~/.config/rmsend/config.toml` | your settings |
-| `~/Documents/rmsend/` (`output_dir`) | every PDF and EPUB rmsend made, papers included; journals in `journal/`, forms in `forms/` |
+| `~/Documents/rmsend/` (`output_dir`) | every PDF and EPUB rmsend made, papers included; journals in `journal/`, forms in `forms/`, red-pen drafts in `edits/` |
 | `markdown_dir` and its `attachments/` | saved articles and their images; pulled highlights |
 | `notebooks_dir` | pulled handwritten notebooks and filled-in forms |
 | `~/.local/state/rmsend/pull.json` | what `pull` has seen, and cached transcriptions |
 | `~/.local/state/rmsend/paper.json` | links already sent, your queue, schedule results |
 | `~/.local/state/rmsend/forms.json` | which version of each form was sent |
+| `~/.local/state/rmsend/edits.json`, `redpen-backup/` | drafts sent for red-pen editing; backups made before changes were written |
 | `~/.local/state/rmsend/papers/` | each paper's article copies, for `pull` (kept 90 days) |
 | `~/.local/state/rmsend/paper.log` | the schedule's output |
 | `~/Library/LaunchAgents/com.rmsend.paper.plist` (macOS) | the schedule's job (after `rmsend schedule install`) |
@@ -1241,6 +1322,10 @@ One page fills the screen, so text shows at its printed size. `--reflow` and
 - The Move stores highlight colours only as numbers. rmsend's table
   (`HIGHLIGHT_HEX` in `rmdoc.py`) maps them, calibrated on a Move: 3 yellow,
   4 green, 5 pink, 14 blue, 15 orange, 16 gray. Unknown codes show as yellow.
+- Red-pen editing works out marks from stroke shapes. It has been checked on
+  one Move practice page (10/10); a different hand may need
+  `rmsend edit --calibrate` to show what it misreads. Arrows, swapping words, case marks and
+  new-paragraph marks aren't read yet: write the change in the margin instead.
 
 ---
 

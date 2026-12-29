@@ -157,6 +157,16 @@ def form_layout(doc: rmdoc.RmDoc) -> dict | None:
     return forms.read_layout(pdf) if pdf is not None else None
 
 
+def is_red_pen(doc: rmdoc.RmDoc) -> bool:
+    from .redpen import SUBJECT
+
+    pdf = doc.pdf_document()
+    if pdf is None:
+        return False
+    with pdf:
+        return (pdf.metadata or {}).get("subject") == SUBJECT
+
+
 def find_note_anywhere(near: Path, doc_id: str) -> Path | None:
     """The note for this document anywhere in the vault (it may have been moved)."""
     from .notes import _vault_root
@@ -269,6 +279,9 @@ class Puller:
     def process(self, path: Path, entry_path: str = "") -> Path | None:
         doc = rmdoc.load(path)
         marked = [p for p in doc.pages if p.has_marks]
+        if doc.file_type == "pdf" and is_red_pen(doc):
+            print("  a red-pen document: bring its marks back with `rmsend edit --apply FILE`")
+            return None
         if doc.file_type == "pdf" and (layout := form_layout(doc)) is not None:
             return self.form(doc, layout, entry_path) if marked else None
         if not marked:
