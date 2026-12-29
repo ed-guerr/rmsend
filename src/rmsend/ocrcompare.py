@@ -117,7 +117,7 @@ def free_port() -> int:
 def run_model(cfg, model: Model, doc: rmdoc.RmDoc, layout: dict | None) -> tuple[str, float]:
     """(text, seconds spent reading) with this model on its own server."""
     port = free_port()
-    mcfg = dataclasses.replace(cfg, ocr_url=f"http://127.0.0.1:{port}/v1", ocr_model="",
+    mcfg = dataclasses.replace(cfg, ocr_url=f"http://127.0.0.1:{port}/v1",
                                model_start="llama-server", llama_model=model.gguf,
                                llama_mmproj=model.mmproj)
     try:

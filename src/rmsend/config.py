@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import tomllib
 from dataclasses import dataclass, field, fields
 from pathlib import Path
@@ -45,15 +46,11 @@ output_dir = "~/Documents/rmsend"
 # Handwritten notebooks become notes here, one note per notebook.
 notebooks_dir = "~/Documents/rmsend/notebooks"
 
-# Local vision model that reads handwriting: any OpenAI-compatible server.
-# LM Studio: "http://127.0.0.1:1234/v1"   llama-server: "http://127.0.0.1:8080/v1"
-ocr_url = "http://127.0.0.1:1234/v1"
-# Model name as the server lists it ("" = whatever the server has loaded).
-ocr_model = ""
-# Name of the environment variable holding the server's API token, if it needs one.
-ocr_api_key_env = "LM_API_TOKEN"
-# Start the server when a command needs it and it isn't running, and stop it
-# afterwards: "off", "llama-server" (llama.cpp) or "lmstudio" (needs ocr_model).
+# Local vision model that reads handwriting (and translates and summarises):
+# llama.cpp's llama-server, or any OpenAI-compatible server you run yourself.
+ocr_url = "http://127.0.0.1:8080/v1"
+# Start llama-server when a command needs it and it isn't running, and stop it
+# afterwards: "off" (you run the server) or "llama-server".
 # model_start = "llama-server"
 # llama_model = "~/models/Qwen3VL-8B-Instruct-Q8_0.gguf"
 # llama_mmproj = "~/models/mmproj-Qwen3VL-8B-Instruct-F16.gguf"   # to read handwriting
@@ -114,6 +111,8 @@ ocr_api_key_env = "LM_API_TOKEN"
 
 
 LAYOUTS = ("crop", "original", "reflow", "sideways")
+# Settings that are gone: still accepted in an old config, with a note.
+RETIRED = ("ocr_model", "ocr_api_key_env")
 
 
 @dataclass
@@ -131,10 +130,8 @@ class Config:
     markdown_dir: str = "~/Documents/rmsend/articles"
     output_dir: str = "~/Documents/rmsend"
     notebooks_dir: str = "~/Documents/rmsend/notebooks"
-    ocr_url: str = "http://127.0.0.1:1234/v1"
-    ocr_model: str = ""
-    ocr_api_key_env: str = "LM_API_TOKEN"
-    model_start: str = "off"   # off | llama-server | lmstudio: start the server when needed
+    ocr_url: str = "http://127.0.0.1:8080/v1"
+    model_start: str = "off"   # off | llama-server: start the server when needed
     llama_server: str = ""     # path to llama-server ("" = on PATH or Homebrew's)
     llama_model: str = ""      # the .gguf model llama-server loads
     llama_mmproj: str = ""     # its mmproj file (needed to read handwriting)
@@ -155,6 +152,11 @@ class Config:
     def output_path(self) -> Path:
         return Path(self.output_dir).expanduser()
 
+    def model(self, timeout: float = 300):
+        """The local model's client (see ocr.py)."""
+        from .ocr import Ocr
+        return Ocr(self.ocr_url, timeout=timeout)
+
 
 def load(path: Path | None = None) -> Config:
     """Read the config, writing the commented default on first run."""
@@ -163,6 +165,15 @@ def load(path: Path | None = None) -> Config:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(DEFAULT_CONFIG, encoding="utf-8")
     data = tomllib.loads(path.read_text(encoding="utf-8"))
+    retired = sorted(k for k in RETIRED if k in data)
+    for k in retired:
+        data.pop(k)
+    if retired:
+        print(f"note: {path}: {', '.join(retired)} {'is' if len(retired) == 1 else 'are'} no "
+              "longer used (LM Studio support was removed) and can be deleted", file=sys.stderr)
+    if data.get("model_start") == "lmstudio":
+        raise ValueError(f'{path}: model_start = "lmstudio" is no longer supported: use '
+                         '"llama-server", or start LM Studio yourself and set "off"')
     known = {f.name for f in fields(Config)}
     unknown = set(data) - known
     if unknown:
@@ -174,8 +185,8 @@ def load(path: Path | None = None) -> Config:
         raise ValueError(f"{path}: device must be move or pro, not {cfg.device!r}")
     if cfg.ink not in ("normal", "dark", "bold", "vivid"):
         raise ValueError(f"{path}: ink must be normal, dark, bold or vivid, not {cfg.ink!r}")
-    if cfg.model_start not in ("off", "llama-server", "lmstudio"):
-        raise ValueError(f"{path}: model_start must be off, llama-server or lmstudio, "
+    if cfg.model_start not in ("off", "llama-server"):
+        raise ValueError(f"{path}: model_start must be off or llama-server, "
                          f"not {cfg.model_start!r}")
     if cfg.layout not in LAYOUTS:
         raise ValueError(f"{path}: layout must be {', '.join(LAYOUTS)}, not {cfg.layout!r}")

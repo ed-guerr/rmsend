@@ -1,6 +1,6 @@
 """Start the local model server when rmsend needs it and it isn't running.
 
-With model_start = "llama-server" (or "lmstudio") in the config, the first
+With model_start = "llama-server" in the config, the first
 time a command needs the model (translation, briefing summaries, handwriting
 in pull) and nothing answers at ocr_url, rmsend starts the server, waits for
 the model to load, and stops it again when the command ends. A server that
@@ -52,8 +52,7 @@ def log_path() -> Path:
 
 
 def _answers(cfg) -> bool:
-    from .ocr import Ocr
-    return Ocr(cfg.ocr_url, cfg.ocr_model, cfg.ocr_api_key_env).available()
+    return cfg.model().available()
 
 
 def ensure(cfg, report=print) -> bool:
@@ -67,7 +66,7 @@ def ensure(cfg, report=print) -> bool:
     _tried = True
     began = time.monotonic()
     try:
-        ready = _start_llama(cfg, report) if cfg.model_start == "llama-server" else _start_lms(cfg, report)
+        ready = _start_llama(cfg, report)
     except (ModelStartError, OSError, subprocess.SubprocessError) as exc:
         report(f"! could not start {cfg.model_start}: {exc}")
         return False
@@ -134,34 +133,6 @@ def _start_llama(cfg, report) -> bool:
     raise ModelStartError(f"llama-server didn't load the model in {LOAD_TIMEOUT}s (see {log})")
 
 
-# ------------------------------------------------------------------ LM Studio
-
-
-def _start_lms(cfg, report) -> bool:
-    lms = _find("lms", "~/.lmstudio/bin")
-    if not lms:
-        raise ModelStartError("LM Studio's lms command not found (~/.lmstudio/bin/lms)")
-    if not cfg.ocr_model:
-        raise ModelStartError("set ocr_model in the config: the model for LM Studio to load")
-    _, port = _local_port(cfg.ocr_url)
-    report(f"  starting LM Studio's server ({cfg.ocr_model})...")
-    run = lambda *a: subprocess.run([lms, *a], capture_output=True, text=True, timeout=LOAD_TIMEOUT)  # noqa: E731
-    r = run("server", "start", "--port", str(port))
-    if r.returncode != 0:
-        raise ModelStartError((r.stderr or r.stdout).strip()[:200])
-    _cleanup.append(lambda: run("server", "stop"))
-    r = run("load", cfg.ocr_model, "--yes")
-    if r.returncode != 0:
-        raise ModelStartError((r.stderr or r.stdout).strip()[:200])
-    _cleanup.insert(0, lambda: run("unload", cfg.ocr_model))
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
-        if _answers(cfg):
-            return True
-        time.sleep(1.5)
-    raise ModelStartError("LM Studio's server didn't answer")
-
-
 @atexit.register
 def stop_started() -> None:
     """Stop whatever this run started (and nothing else)."""
@@ -181,6 +152,4 @@ def describe(cfg) -> str:
             return "started when needed: " + " ".join(llama_command(cfg)[:3]) + " ..."
         except ModelStartError as exc:
             return f"can't be started: {exc}"
-    lms = _find("lms", "~/.lmstudio/bin")
-    return (f"started when needed with {lms}" if lms and cfg.ocr_model
-            else "can't be started: needs LM Studio's lms and ocr_model")
+    return f"model_start {cfg.model_start!r} isn't known"

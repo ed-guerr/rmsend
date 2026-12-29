@@ -190,3 +190,13 @@ def test_rare_options_stay_out_of_the_help(capsys):
     for hidden in ("--reflow", "--sideways", "--turned", "--no-check", "--no-crop",
                    "--no-save-md", "--full-page", "--notes-margin"):
         assert hidden not in out
+
+
+def test_old_lm_studio_settings(tmp_path, capsys):
+    cfg = tmp_path / "c.toml"
+    cfg.write_text('ocr_model = "x"\nocr_api_key_env = "LM_API_TOKEN"\n')
+    assert config.load(cfg).ocr_url == "http://127.0.0.1:8080/v1"
+    assert "no longer used" in capsys.readouterr().err
+    cfg.write_text('model_start = "lmstudio"\n')
+    with pytest.raises(ValueError, match="llama-server"):
+        config.load(cfg)

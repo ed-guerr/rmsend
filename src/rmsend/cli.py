@@ -247,9 +247,8 @@ def doctor() -> int:
         path = shutil.which(tool)
         print(f"{'ok ' if path else 'MISSING'}  {tool:7} {path or hint}")
         ok &= bool(path)
-    from .ocr import Ocr
     cfg = config_mod.load()
-    vision = Ocr(cfg.ocr_url, cfg.ocr_model, cfg.ocr_api_key_env).available()
+    vision = cfg.model().available()
     from . import model_server
     print(f"{'ok ' if vision else 'no '}  model   {cfg.ocr_url}"
           f"{' answering' if vision else ' not answering'}; {model_server.describe(cfg)}")

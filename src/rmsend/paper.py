@@ -747,11 +747,9 @@ def llm_asker(cfg):
     """ask(prompt) -> text, from the local model in the config (the same
     server that reads handwriting), or None if it isn't running."""
     from . import model_server
-    from .ocr import Ocr
     if not model_server.ensure(cfg, report=lambda m: print(f"  {m}")):
         return None
-    model = Ocr(cfg.ocr_url, cfg.ocr_model, cfg.ocr_api_key_env, timeout=600)
-    return model.complete
+    return cfg.model(timeout=600).complete
 
 
 # ------------------------------------------------------------------ bundle

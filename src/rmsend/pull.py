@@ -33,7 +33,7 @@ from pathlib import Path
 
 from . import marks, pagemap, rmdoc, upload, webclip
 from .config import Config
-from .ocr import MARGIN_PROMPT, NOTEBOOK_PROMPT, PROMPT_VERSION, Ocr, OcrError
+from .ocr import MARGIN_PROMPT, NOTEBOOK_PROMPT, PROMPT_VERSION, OcrError
 
 STATE_PATH = Path(os.environ.get("RMSEND_STATE", "~/.local/state/rmsend/pull.json")).expanduser()
 START = "<!-- rmsend:start (written by rmsend pull; changes inside are replaced) -->"
@@ -252,7 +252,7 @@ class Puller:
         self.cfg = cfg
         self.state_path = state_path or STATE_PATH
         self.state = self._load_state()
-        self.ocr = Ocr(cfg.ocr_url, cfg.ocr_model, cfg.ocr_api_key_env) if use_ocr else None
+        self.ocr = cfg.model() if use_ocr else None
         self.ocr_warned = False
         self.missed = False  # some handwriting went unread: retry this doc next time
 

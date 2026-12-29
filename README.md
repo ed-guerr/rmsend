@@ -97,7 +97,7 @@ The steps below do the same by hand.
 | [Typst](https://typst.app) | articles and notes → PDF | `brew install typst` | the release tarball (see below) |
 | [Go](https://go.dev) 1.23+ | building rmapi, once | `brew install go` | from [go.dev/dl](https://go.dev/dl/) |
 | [rmapi](https://github.com/ddvk/rmapi) | cloud uploads and `rmsend pull` | built from source (step 2) | built from source (step 2) |
-| a local vision model | handwriting in `pull`, translation in `paper` (optional) | [LM Studio](https://lmstudio.ai), or [llama.cpp](https://github.com/ggml-org/llama.cpp): `brew install llama.cpp` | LM Studio, or llama.cpp's release binaries ([see below](#the-local-vision-model)) |
+| a local vision model | handwriting in `pull`, translation in `paper` (optional) | [llama.cpp](https://github.com/ggml-org/llama.cpp): `brew install llama.cpp` | llama.cpp's release binaries ([see below](#the-local-vision-model)) |
 
 USB uploads need none of rmapi or Go. Making papers on a schedule uses launchd
 on macOS and a systemd user timer on Linux, both already part of the system.
@@ -598,7 +598,7 @@ To translate, set it on the edition (`translate = "en"`) or for one run
 | `en` | articles in English |
 | `bilingual` | each paragraph, with its English under it as a quote; the English title under the original |
 
-Translation uses your **local** model, LM Studio or llama.cpp's llama-server
+Translation uses your **local** model, llama.cpp's llama-server
 (the same server as handwriting recognition, `ocr_url`; see
 [The local vision model](#the-local-vision-model)), so nothing leaves your
 computer. A short article takes about 20 seconds with Gemma 4 12B on
@@ -654,10 +654,8 @@ How it behaves:
   the paper waits in the cloud until it syncs.
 - Output goes to `~/.local/state/rmsend/paper.log` (`rmsend schedule status`
   shows the end of it).
-- The job doesn't see your shell's environment (`~/.zshrc`, `~/.bashrc`). If your local
-  model needs a token (`LM_API_TOKEN`), scheduled translation won't have it:
-  translate those editions by hand, or use a model server without a token
-  (llama-server needs none).
+- The job doesn't see your shell's environment (`~/.zshrc`, `~/.bashrc`);
+  llama-server needs none of it.
 
 ### Highlights in a paper
 
@@ -1008,13 +1006,11 @@ unchanged pages aren't read again; if the model is offline, the note says
 
 ### The local vision model
 
-Handwriting is read, and papers translated, by an OpenAI-compatible model server
-on your computer; nothing is sent anywhere else. Set `ocr_url` (and optionally `ocr_model`) in the config.
+Handwriting is read, and papers translated, by llama.cpp's `llama-server` on
+your computer; nothing is sent anywhere else. `ocr_url` (default
+`http://127.0.0.1:8080/v1`) is where it answers. Any other OpenAI-compatible
+server you run yourself works too: point `ocr_url` at it.
 
-- **LM Studio** (default, `http://127.0.0.1:1234/v1`): load a vision model such
-  as Qwen3-VL-8B or Gemma 4 12B. If the server requires an API token, put it
-  in the environment variable named by `ocr_api_key_env` (default
-  `LM_API_TOKEN`), for example in `~/.zshrc`.
 - **llama.cpp** (`llama-server`, no token needed). Install it with
   `brew install llama.cpp` on macOS; on Linux, download a release from
   [github.com/ggml-org/llama.cpp/releases](https://github.com/ggml-org/llama.cpp/releases)
@@ -1066,8 +1062,6 @@ llama_args = ["-c", "8192", "-ngl", "99"]   # the default
 - If the model doesn't load (a wrong path, not enough memory), the paper is
   made anyway, untranslated or with opening-line summaries, and the reason is
   printed. The server's output goes to `~/.local/state/rmsend/model-server.log`.
-- `model_start = "lmstudio"` does the same with LM Studio's `lms` command
-  (`lms server start`, then `lms load` of `ocr_model`, which must be set).
 - `rmsend doctor` shows whether the model is answering and how it would be
   started.
 
@@ -1132,9 +1126,7 @@ file.
 | `output_dir` | `"~/Documents/rmsend"` | where made PDFs and EPUBs are kept | |
 | `notebooks_dir` | `"~/Documents/rmsend/notebooks"` | where `pull` puts handwritten notebooks | |
 | `ocr_url` | `"http://127.0.0.1:1234/v1"` | local model server (handwriting, translation) | |
-| `ocr_model` | `""` | model name; `""` uses whatever the server has loaded | |
-| `ocr_api_key_env` | `"LM_API_TOKEN"` | name of the environment variable holding the server's token, if it needs one | |
-| `model_start` | `"off"` | start the model server when needed and stop it after: `off`, `llama-server` or `lmstudio` ([details](#starting-the-model-automatically)) | |
+| `model_start` | `"off"` | start llama-server when needed and stop it after: `off` or `llama-server` ([details](#starting-the-model-automatically)) | |
 | `llama_model` | `""` | the `.gguf` model llama-server loads | |
 | `llama_mmproj` | `""` | the model's `mmproj` file (needed to read handwriting) | |
 | `llama_args` | `["-c", "8192", "-ngl", "99"]` | extra llama-server options | |
@@ -1259,7 +1251,6 @@ min_points = 400
 |---|---|
 | `RMSEND_CONFIG` | use this config file instead of `~/.config/rmsend/config.toml` |
 | `RMSEND_STATE` | where `pull` keeps its state file; the paper's state goes next to it |
-| `LM_API_TOKEN` | the local model's token, if it needs one (the name is set by `ocr_api_key_env`) |
 | `RMAPI_CONFIG` | where rmapi keeps its login token |
 | `XDG_CONFIG_HOME` | Linux: where rmapi's token and the systemd units go (default `~/.config`) |
 | `RMSEND_SCHEDULE_DIR` | for tests: write the schedule's job files here and never call `launchctl` or `systemctl` |
@@ -1353,8 +1344,8 @@ and `sideways` also use the device's shape.
 | An article fails with a site error (403, 530…) | the site blocks automated reading or needs a login; nothing to fix on your side |
 | An article comes out empty or partial | the page builds its content with JavaScript: try `--full-page` |
 | A sideways page "sent cropped" | a check failed for that page, so it was sent whole instead of cut wrong |
-| Handwriting "not transcribed" | start LM Studio or llama-server (`rmsend doctor` shows whether it's reachable), then `rmsend pull` again |
-| A paper says "Not translated" | the local model (LM Studio or llama-server) wasn't running when it was made |
+| Handwriting "not transcribed" | start llama-server, or set `model_start = "llama-server"` (`rmsend doctor` shows whether it's reachable), then `rmsend pull` again |
+| A paper says "Not translated" | the local model (llama-server) wasn't running when it was made |
 | "ran out of room before answering" | the model's answer was cut off; with a thinking model, a server that ignores the request not to think. Load a non-thinking model, or turn thinking off in the server's settings |
 | A scheduled paper didn't come | `rmsend schedule status` (was the computer on? see the log). Linux: were you logged in? (`loginctl enable-linger $USER`) |
 | Linux: `pandoc` fails on Typst output | your pandoc is older than 3.1.2; install the release `.deb` / tarball |
