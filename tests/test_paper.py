@@ -367,9 +367,9 @@ def test_make_builds_bundle_and_manifest(fake_feed, tmp_path):
     made = paper.make(fake_feed.editions["t"], fake_feed, cfg, tmp_path / "w",
                       minutes=60, now=NOW, report=lambda m: None)
     out, arts = made.pdf, made.articles
-    assert out.name == "T Paper - 2026-12-26.pdf" and len(arts) == 2
+    assert out.name == "2026-12-26-T Paper.pdf" and len(arts) == 2
     doc = pymupdf.open(out)
-    assert doc.metadata["subject"] == "rmsend-paper:T Paper - 2026-12-26"
+    assert doc.metadata["subject"] == "rmsend-paper:2026-12-26-T Paper"
     cover = doc[0].get_text()  # no pictures in the fake feed: a cover of headlines
     assert "Saturday, December 26, 2026" in cover and "2 articles" in cover
     assert "Alpha story" in cover
@@ -524,3 +524,18 @@ def test_keep_topics_save_policy_news_from_a_product_filter():
     joined = paper.combine(cat, ["t"])
     assert joined.keep_topics == ["policy", "law"]
 
+
+def test_paper_names_start_with_the_date_so_they_sort():
+    cat = paper.load_catalog({"editions": {"t": {"sources": ["hackernews"], "title": "Tech"},
+                                           "w": {"sources": ["hackernews"], "title": "Weekend",
+                                                 "name": "{title} {date}"}}})
+    day = dt.date(2026, 3, 7)
+    assert paper.doc_name(cat.editions["t"], day, cat.settings) == "2026-03-07-Tech Paper"
+    assert paper.doc_name(cat.editions["w"], day, cat.settings) == "Weekend 2026-03-07"
+    names = [paper.doc_name(cat.editions["t"], dt.date(2026, m, d), cat.settings)
+             for m, d in ((12, 1), (2, 28), (11, 30))]
+    assert sorted(names) == ["2026-02-28-Tech Paper", "2026-11-30-Tech Paper", "2026-12-01-Tech Paper"]
+    cat = paper.load_catalog({"name": "{year}/{month} {title}", "editions": {}})
+    assert paper.doc_name(cat.editions["tech"], day, cat.settings) == "2026-03 Tech"   # no slashes
+    with pytest.raises(ValueError, match=r"\[paper\]: name"):
+        paper.load_catalog({"name": "{when} {title}"})

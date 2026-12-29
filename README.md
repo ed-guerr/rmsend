@@ -1145,6 +1145,7 @@ keeps its shipped value.
 | Setting | Default | Meaning |
 |---|---|---|
 | `folder` | `"/Daily"` | device folder for papers (an edition's own `folder` wins; `-f` wins over both) |
+| `name` | `"{year}-{month}-{day}-{title} Paper"` | each paper's name, date first so papers sort by day ("2026-12-27-Tech Paper"); can use `{year}`, `{month}`, `{day}`, `{date}` (2026-12-27), `{month_name}` and `{title}` |
 | `default` | `"tech"` | the edition plain `rmsend paper` makes |
 | `summaries` | `true` | which papers get a [briefing](#top-stories-and-briefings): `false` (none), `true` (editions that ask), `"all"` (every paper) |
 
@@ -1152,7 +1153,8 @@ keeps its shipped value.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `title` | the name, capitalised | shown on the paper and in its file name ("Tech Paper - 2026-12-27") |
+| `title` | the name, capitalised | shown on the paper and in its file name ("2026-12-27-Tech Paper") |
+| `name` | `[paper] name` | this edition's own naming pattern, e.g. `"{year}-{month} {title}"` for a monthly |
 | `sources` | | source names, in the order they take turns |
 | `minutes` | `45` | reading time to fill |
 | `schedule` | none (only on request) | when to make it: `daily 06:00`, `weekdays 06:30`, `weekends 08:00`, `mon,thu 07:00`, `monthly 1 08:00` |

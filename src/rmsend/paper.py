@@ -89,6 +89,7 @@ class Edition:
     cover: str = "mosaic"      # mosaic | collage | off
     colour: str = ""           # the masthead's colour, e.g. "#1d5fd1" (default: by edition)
     masthead: str = ""         # the name on the cover, e.g. "Daily Tech" (default: title)
+    name: str = ""             # the document's name ("" = [paper] name), e.g. "{date} {title}"
     folder: str = ""           # device folder for this edition ("" = [paper] folder); may use
                                # {year}, {month} (01-12) and {month_name}: "/Daily/{year}-{month}"
     summaries: bool = False    # a briefing up front: a summary of each article, linking to it
@@ -104,6 +105,7 @@ class Edition:
 @dataclass
 class Settings:
     folder: str = "/Daily"
+    name: str = "{year}-{month}-{day}-{title} Paper"   # date first, so papers sort by day
     default: str = "tech"
     summaries: bool | str = True   # false: never; true: editions that ask; "all": every paper
 
@@ -189,6 +191,11 @@ def load_catalog(user: dict | None = None) -> Catalog:
             parse_schedule(e.schedule)  # raises on a typo
         if e.folder:
             folder_for(e, settings, dt.date(2026, 1, 1))  # raises on an unknown {name}
+        try:
+            doc_name(e, dt.date(2026, 1, 1), settings)
+        except ValueError as exc:
+            where = f"[paper.editions.{e.id}]" if e.name else "[paper]"
+            raise ValueError(f"{where}: {exc}") from None
         if e.rank not in ("turns", "coverage"):
             raise ValueError(f"[paper.editions.{e.id}]: rank must be turns or coverage")
         if not e.articles and not e.summaries:
@@ -226,7 +233,7 @@ def combine(cat: Catalog, names: list[str]) -> Edition:
         max_age_days=max(e.max_age_days for e in eds),
         cover=eds[0].cover, colour=eds[0].colour,  # masthead: the joined title
         summaries=any(e.summaries for e in eds), articles=all(e.articles for e in eds),
-        rank=eds[0].rank, top=max(e.top for e in eds), folder=eds[0].folder)
+        rank=eds[0].rank, top=max(e.top for e in eds), folder=eds[0].folder, name=eds[0].name)
 
 
 # ----------------------------------------------------------------- schedule
@@ -920,8 +927,21 @@ def article_pages(pdf: Path, count: int) -> list[tuple[int, int]]:
     return list(zip(starts, ends))
 
 
-def doc_name(edition: Edition, day: dt.date) -> str:
-    return f"{edition.title} Paper - {day.isoformat()}"
+def doc_name(edition: Edition, day: dt.date, settings: Settings | None = None) -> str:
+    """The paper's name: the edition's `name`, else [paper] name, with {year},
+    {month}, {day}, {date} (2026-12-29), {month_name} and {title} filled in."""
+    pattern = edition.name or (settings or Settings()).name
+    try:
+        name = pattern.format(year=f"{day.year}", month=f"{day.month:02d}", day=f"{day.day:02d}",
+                              date=day.isoformat(), month_name=day.strftime("%B"),
+                              title=edition.title)
+    except (KeyError, IndexError, ValueError) as exc:
+        raise ValueError(f"name {pattern!r}: use {{year}}, {{month}}, {{day}}, {{date}}, "
+                         f"{{month_name}} or {{title}} ({exc})") from None
+    name = re.sub(r'[\\/:*?"<>|]', "-", name).strip()
+    if not name:
+        raise ValueError(f"name {pattern!r} gives an empty name")
+    return name
 
 
 def save_manifest(name: str, edition: Edition, articles: list[Article], pages, work: Path) -> Path:
@@ -1065,7 +1085,7 @@ def make(edition: Edition, cat: Catalog, cfg, work: Path, *, translate: str | No
         notice = " ".join(x for x in (notice, add_summaries(articles, cfg, report)) if x)
 
     day = now.astimezone().date()
-    name = doc_name(edition, day)
+    name = doc_name(edition, day, cat.settings)
     title = f"{edition.title} Paper — {day.strftime('%a %b %-d, %Y')}"
     body = bundle_markdown(articles, notice=notice, sitting=edition.sitting_minutes,
                            briefing=briefing, articles_too=edition.articles)
