@@ -201,3 +201,20 @@ def test_paper_highlights_go_to_their_article(puller, tmp_path, monkeypatch):
     # pulling again updates the same note
     puller.process(ARTICLE, "/Daily/Tech Paper - 2026-12-26")
     assert sorted(p.name for p in articles.glob("*.md")) == ["Second.md"]
+
+
+def test_rmsend_documents_are_dispatched_by_kind(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    calls = []
+    monkeypatch.setitem(pull.KINDS, "test", lambda self, doc, marked, entry: calls.append(entry) or (True, "done"))
+    doc = SimpleNamespace(pages=[], file_type="pdf")
+    monkeypatch.setattr(pull.rmdoc, "load", lambda path: doc)
+    monkeypatch.setattr(pull, "document_kind", lambda d: "test")
+    puller = pull.Puller.__new__(pull.Puller)
+    assert puller.process(tmp_path / "x.rmdoc", "/Somewhere/x") == "done"
+    assert calls == ["/Somewhere/x"]
+    # A kind pull doesn't know is treated like any other document.
+    monkeypatch.setattr(pull, "document_kind", lambda d: "something-new")
+    cleared = []
+    monkeypatch.setattr(pull.Puller, "clear_marks", lambda self, d: cleared.append(d))
+    assert puller.process(tmp_path / "x.rmdoc") is None and cleared == [doc]

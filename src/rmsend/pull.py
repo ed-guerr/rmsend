@@ -5,6 +5,9 @@ the reMarkable cloud back into the vault.
   article was sent, matched by remarkable_id or by source URL), or get a new
   note in markdown_dir.
 - Notebooks become one note each in notebooks_dir, page by page.
+- rmsend's own documents are recognised by their PDF (pagemap.kind_of) and
+  come back their own way (KINDS): a filled-in form becomes a note from its
+  template; a red-pen edit is left for `rmsend edit --apply`.
 - Handwriting is read by a local vision model (see ocr.py).
 
 Everything rmsend writes sits between rmsend:start / rmsend:end markers and is
@@ -157,12 +160,19 @@ def form_layout(doc: rmdoc.RmDoc) -> dict | None:
     return forms.read_layout(pdf) if pdf is not None else None
 
 
-def is_red_pen(doc: rmdoc.RmDoc) -> bool:
+def document_kind(doc: rmdoc.RmDoc) -> str | None:
+    """Which of rmsend's own documents this is ("edit", "form", "paper"), or None."""
+    if doc.file_type != "pdf":
+        return None
     pdf = doc.pdf_document()
     if pdf is None:
-        return False
+        return None
     with pdf:
-        return pagemap.kind_of(pdf) == "edit"
+        return pagemap.kind_of(pdf)
+
+
+def is_red_pen(doc: rmdoc.RmDoc) -> bool:
+    return document_kind(doc) == "edit"
 
 
 def find_note_anywhere(near: Path, doc_id: str) -> Path | None:
@@ -277,11 +287,12 @@ class Puller:
     def process(self, path: Path, entry_path: str = "") -> Path | None:
         doc = rmdoc.load(path)
         marked = [p for p in doc.pages if p.has_marks]
-        if doc.file_type == "pdf" and is_red_pen(doc):
-            print("  a red-pen document: bring its marks back with `rmsend edit --apply FILE`")
-            return None
-        if doc.file_type == "pdf" and (layout := form_layout(doc)) is not None:
-            return self.form(doc, layout, entry_path) if marked else None
+        # rmsend's own documents that come back their own way (see KINDS).
+        handler = KINDS.get(document_kind(doc) or "")
+        if handler is not None:
+            done, result = handler(self, doc, marked, entry_path)
+            if done:
+                return result
         if not marked:
             if doc.file_type != "notebook":
                 self.clear_marks(doc)
@@ -360,6 +371,18 @@ class Puller:
             text = note.read_text(encoding="utf-8")
             if marks.OLD_MARK.search(text):
                 note.write_text(marks.unmark(text), encoding="utf-8")
+
+    # ------------------------------------------------------------ rmsend's kinds
+
+    def _edit(self, doc, marked, entry_path):
+        print("  a red-pen document: bring its marks back with `rmsend edit --apply FILE`")
+        return True, None
+
+    def _form(self, doc, marked, entry_path):
+        layout = form_layout(doc)
+        if layout is None:           # a form whose layout is missing: an ordinary PDF
+            return False, None
+        return True, (self.form(doc, layout, entry_path) if marked else None)
 
     # ------------------------------------------------------------------ forms
 
@@ -494,3 +517,13 @@ class Puller:
                 failed += 1
             self.save_state()
         return 1 if failed else 0
+
+
+# What pull does with each of rmsend's own documents, by the kind its PDF
+# says it is (pagemap.kind_of). A handler returns (done, result); not done
+# means "treat it as any other document". Papers need nothing special here:
+# an annotated paper is matched to its manifest in Puller.annotated.
+KINDS = {
+    "edit": Puller._edit,
+    "form": Puller._form,
+}
