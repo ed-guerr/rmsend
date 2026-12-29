@@ -380,10 +380,70 @@ TEMPLATE = """\
     text(6pt, fill: luma(90))[New ¶ order (e.g. 2 1 3)]))
 #block(below: 1.2em)[
   #set par.line(numbering: none)
-  {heading}#text(6.5pt, fill: luma(90))[{subtitle}]
+  {heading}#text(6.5pt, fill: luma(90))[{subtitle}] #h(4mm) #link(<key>)[#text(8pt, fill: rgb("#c4161c"), weight: "bold")[#underline[How to mark → key]]]
 ]
 
 {body}
+
+{key}
+"""
+
+KEY_TITLE = "Key to the red-pen marks"
+
+# The last page of every edit document: each mark drawn, and what it does.
+KEY = """#set page(margin: (left: 7mm, right: 6mm, top: 6mm, bottom: 11mm), background: none)
+#set par.line(numbering: none)
+#set par(leading: 0.55em, spacing: 0.75em)
+#set text(7.4pt)
+#let R = rgb("#c4161c")
+#let red(body) = text(fill: R, body)
+#let above(word, body) = box(baseline: 0pt, stack(dir: ttb, spacing: 1.5pt,
+  align(center, text(6pt, fill: R, style: "italic", word)), body))
+#let wavy(body) = box(stack(dir: ttb, spacing: 0.5pt, body,
+  text(5pt, fill: R, tracking: -0.5pt)[∿∿∿∿∿∿∿∿∿∿∿]))
+#let note(body) = text(6.5pt, fill: R, style: "italic", body)
+#let row(mark, means) = (mark, means)
+#let cell(body) = block(inset: (y: 2.2pt), body)
+
+#heading(outlined: false, numbering: none, text(1.15em)[Key to the red-pen marks]) <key>
+#place(top + right, dy: 1mm, link((page: 1, x: 0pt, y: 0pt))[#text(7.5pt, fill: R, weight: "bold")[#underline[← back to the start]]])
+#text(6.5pt, fill: luma(80))[Hold the device sideways. Mark the words on the left; write notes in the
+column right of the grey line. Any pen. Marks on this page are not read.]
+
+#v(1pt)
+#grid(columns: (1fr, 1fr), column-gutter: 6mm,
+  table(columns: (31mm, 1fr), stroke: none, inset: (x: 0pt, y: 1.9pt),
+    table.header([*Draw*], [*It becomes*]),
+    [#strike(stroke: 0.9pt + R)[these words]], [delete],
+    [#above("new")[#strike(stroke: 0.9pt + R)[old]] words], [replace (or write it in the margin)],
+    [a #above("cold")[#text(11pt, fill: R, weight: "bold")[‸]] day], [insert (a caret in one stroke)],
+    [#box(stroke: 0.8pt + R, radius: 4pt, inset: (x: 2pt, y: 1pt))[some words] #note[note]], [a note on those words],
+    [#underline(stroke: 0.8pt + R, offset: 1.8pt)[some words] #note[note]], [a note on those words],
+    [#wavy[some words]], [rephrase, no note needed],
+    [#red[*\\[*]a passage#red[*\\]*] #note[note]], [a note on the passage],
+    [#box(stroke: (left: 1.2pt + R), inset: (left: 3pt))[a whole ¶] #note[note]], [a note on the paragraph],
+    [#note[order 3 1 2] #text(6pt)[in any margin]], [those ¶ in that order],
+  ),
+  [
+    #table(columns: (31mm, 1fr), stroke: none, inset: (x: 0pt, y: 1.9pt),
+      table.header([*Write in the margin*], [*It does*]),
+      [#note[cut]], [delete the marked passage],
+      [#note[stet]], [undo the strike beside it],
+      [#note[→ after 3] · #note[move to start]], [move it there],
+      [#note[rephrase] · #note[tighten]], [up to 3 new wordings],
+      [#note[simpler] · #note[expand] · #note[awk]], [likewise],
+      [#note[example?] · #note[tone: formal]], [likewise],
+      [#note[anything else]], [a comment],
+    )
+    #v(2pt)
+    #text(6.4pt)[
+      *Also.* A margin note with no mark comments on its line. Writing between lines with no
+      caret or strike is flagged to ask about. A mark carried on to the next line is one mark.
+      Brackets: about as tall as the line. The order box on page 1 takes an order too. Not read yet: arrows, swaps, case and new-¶ marks;
+      write those in the margin.
+    ]
+  ],
+)
 """
 
 
@@ -400,13 +460,24 @@ def _norm(s: str) -> str:
     return s
 
 
-def _locate(pdf, src: Source, cols: dict) -> tuple[list, list, dict]:
-    """Where every word of the source landed: (words, lines, paragraph labels)."""
+def _key_page(pdf) -> int | None:
+    """The page the key starts on: the last page with its title, counting back."""
+    for pno in range(pdf.page_count - 1, -1, -1):
+        if KEY_TITLE in pdf[pno].get_text():
+            return pno
+    return None
+
+
+def _locate(pdf, src: Source, cols: dict, key_page: int | None = None) -> tuple[list, list, dict]:
+    """Where every word of the source landed: (words, lines, paragraph labels).
+    Pages from the key on are not the text."""
     text_x0, text_x1 = cols["text"]
     found = []      # (page, x0, y0, x1, y1, text)
     gutter = []     # (page, y_mid, number)
     labels = {}     # para -> (page, x0, y0, x1, y1)
     for pno, page in enumerate(pdf):
+        if key_page is not None and pno >= key_page:
+            break
         for w in page.get_text("words"):
             x0, y0, x1, y1 = (v * MM_PER_PT for v in w[:4])
             word = w[4]
@@ -475,7 +546,7 @@ def build(text: str, name: str, out_dir: Path, *, device: devices.Device = devic
         # A file that starts with its own "# Title" shows that, not the title twice.
         heading="" if src.blocks[0].kind == "heading" and src.blocks[0].level == 1
         else f"#text(1.3em, weight: \"bold\")[{_typst_text(title)}]\n  #linebreak()\n  ",
-        body=typst_body(src, changed))
+        body=typst_body(src, changed), key=KEY)
     out_dir.mkdir(parents=True, exist_ok=True)
     doc_name = PREFIX + title + (f" ({round_})" if round_ > 1 else "")
     doc_name = re.sub(r'[\\/:*?"<>|]', "-", doc_name)
@@ -485,7 +556,8 @@ def build(text: str, name: str, out_dir: Path, *, device: devices.Device = devic
         (tmp / "edit.typ").write_text(typ, encoding="utf-8")
         _run([typst, "compile", str(tmp / "edit.typ"), str(tmp / "out.pdf")], "typst")
         with pymupdf.open(tmp / "out.pdf") as pdf:
-            words, lines, labels = _locate(pdf, src, cols)
+            key_page = _key_page(pdf)
+            words, lines, labels = _locate(pdf, src, cols, key_page)
             pages = pdf.page_count
         made = tmp / "out.pdf"
         if ink_mode != "normal":
@@ -494,7 +566,7 @@ def build(text: str, name: str, out_dir: Path, *, device: devices.Device = devic
         meta = {"version": LAYOUT_VERSION, "name": name, "title": title, "round": round_,
                 "sha": sha(text), "source": text, "device": device.name,
                 "page": {"width": w, "height": h}, "columns": cols, "pages": pages,
-                "words": words, "lines": lines, "labels": labels,
+                "words": words, "lines": lines, "labels": labels, "key_page": key_page,
                 "practice": practice or []}
         with pymupdf.open(made) as pdf:
             pdf.set_metadata({**(pdf.metadata or {}), "subject": SUBJECT, "title": doc_name})
@@ -708,6 +780,9 @@ def find_marks(lay: Layout, doc) -> tuple[list[Mark], list[Note], list[str]]:
                                   _group_box(strokes)))
             continue
         pno = page.pdf_page
+        key = lay.meta.get("key_page")
+        if key is not None and pno >= key:
+            continue   # the key: marks there are practice, not edits
         last_page = pno
         lines = lay.page_lines(pno)
         writing: list[Stroke] = []
@@ -736,7 +811,7 @@ def find_marks(lay: Layout, doc) -> tuple[list[Mark], list[Note], list[str]]:
             notes.append(Note(g, pno, "margin", _group_box(g)))
         if order_ink:
             notes.append(Note(order_ink, pno, "order", _group_box(order_ink)))
-    marks = _pair_brackets(lay, _merge_strikes(marks), warnings)
+    marks = _pair_brackets(lay, _join_lines(lay, _merge_strikes(marks)), warnings)
     _attach(lay, marks, notes)
     return marks, notes, warnings
 
@@ -811,7 +886,7 @@ def _bracket_group(lay: Layout, g: list[Stroke], pno: int, lines: list[int]) -> 
     x0, y0, x1, y1 = _group_box(g)
     w, h = x1 - x0, y1 - y0
     spine = max(g, key=lambda s: s.h)
-    if w > 3.0 or w >= 0.6 * h or spine.h < 0.7 * h:
+    if w > 4.0 or w >= 0.6 * h or spine.h < 0.7 * h:
         return None
     for li in lines:
         l = lay.lines[li]
@@ -841,6 +916,30 @@ def _merge_strikes(marks: list[Mark]) -> list[Mark]:
     return out
 
 
+def _join_lines(lay: Layout, marks: list[Mark]) -> list[Mark]:
+    """A wavy line, underline or strike carried on from the end of one line to
+    the start of the next (one stroke a line) is one mark over the whole passage."""
+    kinds = ("wavy", "underline", "strike")
+    out: list[Mark] = []
+    for m in sorted(marks, key=lambda m: (m.page, m.y0, m.x)):
+        prev = next((o for o in reversed(out) if o.kind == m.kind), None) if m.kind in kinds else None
+        if prev is not None and prev.tokens and m.tokens:
+            a = lay.line_of_token.get(max(prev.tokens))
+            b = lay.line_of_token.get(min(m.tokens))
+            src = lay.src
+            if (a is not None and b == a + 1
+                    and src.tokens[max(prev.tokens)].block == src.tokens[min(m.tokens)].block
+                    and max(prev.tokens) == max(lay.lines[a]["tokens"])
+                    and min(m.tokens) == min(lay.lines[b]["tokens"])):
+                prev.tokens = sorted(set(prev.tokens) | set(m.tokens))
+                if prev.page == m.page:
+                    prev.y1 = max(prev.y1, m.y1)
+                prev.writing += m.writing
+                continue
+        out.append(m)
+    return out
+
+
 def _lone_mark(lay: Layout, s: Stroke, pno: int, lines: list[int]) -> Mark | None:
     """A caret or a square bracket (only ever a stroke on its own)."""
     b = s.box
@@ -862,7 +961,7 @@ def _lone_mark(lay: Layout, s: Stroke, pno: int, lines: list[int]) -> Mark | Non
                     return Mark("caret", pno, l["y0"], l["y1"], [], at=after[0] if after else None,
                                 after=before[-1] if before else None, line=l["n"], x=ax)
     # A square bracket at the start or end of a passage.
-    if s.w <= 2.6 and s.w < 0.6 * s.h:
+    if s.w <= 3.2 and s.w < 0.6 * s.h:
         for li in lines:
             l = lay.lines[li]
             lh = l["y1"] - l["y0"]
@@ -991,7 +1090,8 @@ def prompt_insert(before: str, after: str) -> str:
 def prompt_note(passage: str) -> str:
     return ("This is a handwritten note in the margin of a draft, beside the passage "
             f"\"{passage}\". It may be a proofreading instruction (for example: rephrase, "
-            "tighten, simpler, expand, awk, stet, cut, move after ¶3, example?, tone: formal) "
+            "tighten, simpler, expand, awk, stet, cut, move after ¶3, example?, tone: formal, "
+            "or a new paragraph order such as order 3 1 2) "
             "or a short comment. A single word is most likely one of those instructions. "
             "Transcribe it exactly as written, on one line. Output only the text. If nothing is legible, output NONE.")
 
@@ -1065,6 +1165,10 @@ def instruction(text: str) -> tuple[str, str]:
     rewrite (detail: rephrase, tighten, ...), order, comment."""
     t = " ".join(text.lower().split()).strip()
     bare = t.rstrip(".!")
+    # A new paragraph order: "order 3 1 2", "¶ 3 1 2", "¶3 ¶1 ¶2" or just "3 1 2".
+    if m := re.fullmatch(r"(?:new\s+)?(?:(?:re)?order|paragraphs?|paras?)?\s*[:\-]?\s*"
+                         r"(\d+(?:[\s,;]+\d+)+)", bare.replace("¶", " ").strip()):
+        return "order", " ".join(re.findall(r"\d+", m[1]))
     if re.fullmatch(r"stet", bare):
         return "stet", ""
     if re.fullmatch(r"(cut|delete|del|remove|cut this|delete this)", bare):
@@ -1169,6 +1273,9 @@ def changes_from(lay: Layout, marks: list[Mark], notes: list[Note], read,
                 unread |= w.text is None
                 if w.text:
                     new = w.text
+            for k, d in asks:
+                if k == "order":
+                    out.append(_order_change(lay, [int(x) for x in d.split()], warnings))
             rewrite = next((d for k, d in asks if k == "rewrite"), None)
             plain = [t for (k, _), t in zip(asks, notes_text) if k == "comment"]
             if new is None and rewrite is None and plain:
@@ -1234,6 +1341,9 @@ def changes_from(lay: Layout, marks: list[Mark], notes: list[Note], read,
             continue
         for (k, detail), raw in zip(asks, notes_text):
             if k == "stet":
+                continue
+            if k == "order":
+                out.append(_order_change(lay, [int(x) for x in detail.split()], warnings))
                 continue
             if k == "cut":
                 if m.kind == "bar":
@@ -1336,6 +1446,9 @@ def _loose_notes(lay: Layout, notes: list[Note], read, warnings: list[str]) -> l
         if not n.text:
             continue
         k, detail = instruction(n.text)
+        if k == "order":
+            out.append(_order_change(lay, [int(x) for x in detail.split()], warnings))
+            continue
         if k == "rewrite":
             out.append(Change("rewrite", s, e, instruction=detail, line=lay.lines[li]["n"],
                               target=passage, block_end=bend))

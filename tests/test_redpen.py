@@ -385,3 +385,68 @@ def test_misread_keywords_and_split_numbers():
     valid = lambda n: 1 <= n <= 12
     assert redpen._fix_order([1, 1, 10], valid) == [11, 10]
     assert redpen._fix_order([2, 1, 3], valid) == [2, 1, 3]
+
+
+def _wave(x0, x1, y):
+    return line([(x0 + i * 0.8, y + (0.7 if i % 2 else -0.3)) for i in range(int((x1 - x0) / 0.8))])
+
+
+def test_wavy_line_over_two_lines_is_one_rephrase(lay, built):
+    # A paragraph that wraps: one stroke under the end of a line, one under the start of the next.
+    li = next(i for i in range(len(lay.lines) - 1)
+              if lay.src.tokens[lay.lines[i]["tokens"][-1]].block
+              == lay.src.tokens[lay.lines[i + 1]["tokens"][0]].block)
+    a, b = lay.lines[li], lay.lines[li + 1]
+    mid = box(lay, a["tokens"][len(a["tokens"]) // 2])
+    stop = box(lay, b["tokens"][1])
+    lines = [_wave(mid[0], a["x1"], a["y1"] + 0.8), _wave(b["x0"], stop[2], b["y1"] + 0.8)]
+    changes, _ = run(lay, built, lines)
+    want = a["tokens"][len(a["tokens"]) // 2:] + b["tokens"][:2]
+    assert [(c.kind, c.instruction) for c in changes] == [("rewrite", "rephrase")]
+    assert changes[0].target == " ".join(lay.src.tokens[t].text for t in want)
+
+
+def test_wide_two_stroke_bracket(lay, built):
+    b0, b1 = box(lay, tok(lay, "Every")), box(lay, tok(lay, "me,"))
+    top = seg(b0[0] - 0.3, b0[1] - 1.5, b0[0] + 2.3, b0[1] - 0.9)       # the foot, 3.1 mm wide in all
+    spine = line([(b0[0] - 0.8, b0[1] - 0.9), (b0[0] - 0.5, b0[3] + 1.3), (b0[0] + 1.4, b0[3] + 1.3)])
+    close = line([(b1[2] + 0.4, b1[1]), (b1[2] + 1.4, b1[1]), (b1[2] + 1.4, b1[3]), (b1[2] + 0.4, b1[3])])
+    lines = [top, spine, close, *writing(lay.cols["notes"][0] + 3, b0[1])]
+    changes, _ = run(lay, built, lines, {"margin": "cut"})
+    assert [(c.kind, c.target) for c in changes] == [("delete", "Every app wants something from me,")]
+
+
+def test_every_edit_document_ends_with_a_key(built):
+    meta = built.meta
+    assert meta["key_page"] == meta["pages"] - 1
+    with pymupdf.open(built.path) as pdf:
+        assert redpen.KEY_TITLE in pdf[meta["key_page"]].get_text()
+        assert [l.get("page") for l in pdf[0].get_links()] == [meta["key_page"]]   # page 1 → key
+        assert [l.get("page") for l in pdf[meta["key_page"]].get_links()] == [0]  # and back
+    # The key's words are not the text: no word or line of the draft is placed on it.
+    assert all(w is None or w[0] < meta["key_page"] for w in meta["words"])
+    assert all(l["page"] < meta["key_page"] for l in meta["lines"])
+
+
+def test_marks_on_the_key_are_not_read(lay, built):
+    key = built.meta["key_page"]
+    scribbles = [seg(20, 30, 60, 30), seg(30, 40, 70, 40), *writing(130, 40)]
+    marks, notes, _ = redpen.find_marks(lay, doc_of(built, [], [page(1, key, scribbles)]))
+    assert marks == [] and notes == []
+
+
+def test_order_can_be_written_in_any_margin():
+    assert redpen.instruction("order 3 1 2") == ("order", "3 1 2")
+    assert redpen.instruction("¶3 ¶1 ¶2") == ("order", "3 1 2")
+    assert redpen.instruction("new order: 2, 1") == ("order", "2 1")
+    assert redpen.instruction("3 1") == ("order", "3 1")
+    assert redpen.instruction("2020")[0] == "comment"          # one number is not an order
+    assert redpen.instruction("move after 3") == ("move", "after 3")
+
+
+def test_order_note_beside_any_line(lay, built):
+    b = box(lay, tok(lay, "notifications"))
+    changes, _ = run(lay, built, writing(lay.cols["notes"][0] + 3, b[1]), {"margin": "order 3 1"})
+    assert [(c.kind, c.order) for c in changes] == [("order", [3, 1])]
+    body = apply_all(changes, DRAFT).split("---\n")[2]
+    assert body.index("Paper is slow") < body.index("Screens") < body.index("I think")

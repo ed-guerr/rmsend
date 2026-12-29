@@ -24,7 +24,7 @@ rmsend pull       bring highlights and handwriting back into the vault
 rmsend paper [EDITION]   today's bundle of news articles (see rmsend paper -h)
 rmsend journal [MONTH]   a month of planner pages to write on (see rmsend journal -h)
 rmsend forms [FORM]      note templates as forms to duplicate and write on (see rmsend forms -h)
-rmsend edit FILE.md      send a draft to mark up with a red pen; --apply brings the marks back
+rmsend edit FILE        send a Markdown or Word draft to mark up with a red pen; --apply brings the marks back
 rmsend queue URL  save an article for the next paper
 rmsend ocr-compare DOC   score local models on your handwriting (see rmsend ocr-compare -h)
 rmsend schedule install|status|remove   make papers on time (launchd on macOS, systemd on Linux)
@@ -488,14 +488,16 @@ def edit_command(argv: list[str], cfg) -> int:
 
     p = argparse.ArgumentParser(
         prog="rmsend edit",
-        description="Red-pen editing. Send a Markdown file to mark up with proofreading marks "
-                    "on the device, then bring the marks back as changes you accept or skip.",
+        description="Red-pen editing. Send a Markdown or Word file to mark up with proofreading "
+                    "marks on the device, then bring the marks back as changes you accept or "
+                    "skip. A Word file's marks come back as tracked changes and comments in a "
+                    "copy, \"NAME (red pen).docx\", to accept or reject in Word.",
         epilog="Marks: strike through words (delete), strike and write above or in the margin "
                "(replace), a caret with words above (insert), circle/underline/brackets/a line "
                "down the side plus a margin note (comment, or rephrase, tighten, simpler, "
                "expand, awk, example?, tone: formal, cut, stet, move after ¶3), a wavy underline "
                "(rephrase), and paragraph numbers in the New ¶ order box.")
-    p.add_argument("file", nargs="?", type=Path, help="the Markdown file")
+    p.add_argument("file", nargs="?", type=Path, help="the Markdown (.md) or Word (.docx) file")
     p.add_argument("--apply", action="store_true",
                    help="bring the marks back from the device and review them")
     how = p.add_mutually_exclusive_group()
@@ -516,12 +518,12 @@ def edit_command(argv: list[str], cfg) -> int:
     _destination(p)
     args = p.parse_args(argv)
     if args.file is None and not args.calibrate:
-        p.error("name a Markdown file (or use --calibrate)")
+        p.error("name a Markdown or Word file (or use --calibrate)")
     try:
         if args.apply:
             return _edit_apply(args, cfg)
         return _edit_send(args, cfg)
-    except (render.RenderError, upload.UploadError, OSError, redpen.Conflict) as exc:
+    except (render.RenderError, upload.UploadError, OSError, ValueError, redpen.Conflict) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
@@ -532,7 +534,7 @@ PRACTICE_KEY = "(practice)"
 def _edit_send(args, cfg) -> int:
     import datetime as dt
 
-    from . import redpen
+    from . import redpen, redpen_docx
 
     state = redpen.load_state()
     if args.calibrate:
@@ -540,12 +542,19 @@ def _edit_send(args, cfg) -> int:
         key, name, path = PRACTICE_KEY, "Red pen practice", None
     else:
         path = args.file.expanduser().resolve()
-        text, expected = path.read_text(encoding="utf-8"), None
+        if redpen_docx.is_docx(path):
+            word = redpen_docx.load(path)
+            text, expected = word.md, None
+            if word.tables:
+                print(f"  {word.tables} table{'s' if word.tables > 1 else ''} won't be shown "
+                      "and stay as they are")
+        else:
+            text, expected = path.read_text(encoding="utf-8"), None
         key, name = str(path), path.stem
     rec = state["files"].get(key, {})
     round_ = rec.get("round", 0) + 1
     changed = None
-    if rec.get("applied_sha") == redpen.sha(text):
+    if path is not None and not redpen_docx.is_docx(path) and rec.get("applied_sha") == redpen.sha(text):
         changed = redpen.changed_tokens(text, rec.get("changed", []))
     device = devices.get(args.device or cfg.device)
     built = redpen.build(text, name, cfg.output_path / "edits", device=device,
@@ -637,6 +646,9 @@ def _edit_apply(args, cfg) -> int:
         print("  no changes found")
         return 0
     path = args.file.expanduser().resolve()
+    from . import redpen_docx
+    if redpen_docx.is_docx(path):
+        return _edit_apply_docx(args, path, changes, meta, puller, state, key)
     current = path.read_text(encoding="utf-8")
     original = meta["source"]
     remap = redpen.Remap(original, current)
@@ -717,6 +729,54 @@ def _edit_apply(args, cfg) -> int:
         print("no changes accepted; the file is unchanged")
         return 0
     return _edit_write(path, current, redpen.apply(current, edits), state, key)
+
+
+def _edit_apply_docx(args, path: Path, changes, meta: dict, puller, state: dict, key: str) -> int:
+    """A Word file's marks: tracked changes and comments in a copy of it."""
+    import datetime as dt
+
+    from . import redpen, redpen_docx
+
+    if args.critic or args.patch:
+        print("error: a Word file's changes come back as tracked changes in a copy; "
+              "use --list to only see them", file=sys.stderr)
+        return 2
+    if args.list:
+        for c in changes:
+            print(f"  line {c.line:>3}  {c.describe():10} \"{redpen._short(c.target)}\""
+                  + (f" → \"{c.text}\"" if c.text else ""))
+        return 0
+    current = redpen_docx.load(path)
+    if current.md != meta["source"]:
+        print("  the file has changed since it was sent: changes are fitted to the new text "
+              "where its paragraphs are unchanged")
+
+    def rewrite(c):
+        if puller.ocr is None:
+            return []
+        try:
+            reply = puller.ocr.complete(redpen.rewrite_prompt(current.md, c.target, c.instruction))
+        except Exception as exc:  # the model's errors are many; a suggestion is optional
+            print(f"  ! no suggestions: {exc}", file=sys.stderr)
+            return []
+        return redpen.parse_options(reply)
+
+    plan = redpen_docx.plan(changes, meta["source"], current, rewrite)
+    for label in plan.left_out:
+        print(f"  ! {label} left out (the text there changed, or another change covers it)")
+    if not plan.ops and not plan.notes:
+        print("no changes to write; nothing was made")
+        return 0
+    out = redpen_docx.output_path(path)
+    w = redpen_docx.write(current, plan, out)
+    rec = state["files"].setdefault(key, {})
+    rec["applied"] = dt.date.today().isoformat()
+    rec["output"] = str(out)
+    redpen.save_state(state)
+    print(f"wrote {out}\n  {w.changes} tracked change{'s' if w.changes != 1 else ''}, "
+          f"{w.comments} comment{'s' if w.comments != 1 else ''}: open it in Word and use "
+          f"Review → Accept or Reject. {path.name} is unchanged.")
+    return 0
 
 
 def _edit_write(path: Path, current: str, new: str, state: dict, key: str) -> int:

@@ -22,7 +22,7 @@ rmsend is an independent project, not affiliated with or endorsed by reMarkable 
 | get a morning bundle of tech or world news | `rmsend paper` | [Daily paper](#daily-paper-rmsend-paper) |
 | keep a monthly journal: habits, sleep, expenses, weeks, books | `rmsend journal` | [Journal](#journal-rmsend-journal) |
 | write ideas, decisions or book notes on forms made from your note templates | `rmsend forms` | [Forms](#forms-rmsend-forms) |
-| edit a draft on paper with a red pen, then accept the changes | `rmsend edit draft.md` | [Red-pen editing](#red-pen-editing-rmsend-edit) |
+| edit a draft on paper with a red pen, then accept the changes | `rmsend edit draft.md` or `report.docx` | [Red-pen editing](#red-pen-editing-rmsend-edit) |
 | get your highlights and handwriting into your notes | `rmsend pull` | [Bringing notes back](#bringing-notes-back-rmsend-pull) |
 
 ## Contents
@@ -854,7 +854,10 @@ rmsend edit --apply "Why I write on paper.md"    # bring the marks back and revi
 The draft arrives as wide pages, to read with the device turned sideways:
 numbered lines with room between them to write, a ¶ number on every
 paragraph, a margin column on the right for notes, and a **New ¶ order** box
-at the top of the first page. Every word on the page is tied to the
+at the top of the first page. The last page is a **key**: every mark drawn
+with what it does, and the margin words. Tap **How to mark → key** at the top
+of page 1 to jump to it, and **← back to the start** to return; marks made on
+the key are never read. Every word on the page is tied to the
 characters of your file it came from (the PDF carries the text and where each
 word is), so a stroke through a word becomes an edit to exactly that word.
 `--apply` fetches only that one document.
@@ -866,7 +869,7 @@ word is), so a stroke through a word becomes an edit to exactly that word.
 | a caret ‸ between words, words above | insert them |
 | a circle round words, an underline, `[square brackets]`, or a line down the side of paragraphs, plus a margin note | a note on that passage (see below) |
 | a wavy line under words | rephrase them |
-| paragraph numbers in the New ¶ order box (`3 1 2`) | those paragraphs in that order, in their own places |
+| `order 3 1 2` in any margin, on any page (or the numbers in the New ¶ order box on page 1) | those paragraphs in that order, in their own places |
 | a note in the margin beside a line | a comment on that line |
 
 Margin notes that are instructions:
@@ -877,6 +880,7 @@ Margin notes that are instructions:
 | `cut` | delete the passage (a whole paragraph for a line down the side) |
 | `→ after ¶3`, `→ before ¶2`, `move to start`, `→ end` | move the passage there |
 | `stet` | undo the strike-through it's next to |
+| `order 3 1 2`, `¶ 3 1 2` or just `3 1 2` | put those paragraphs in that order |
 | anything else | a comment; in the review you can also ask the model to rewrite the passage following it |
 
 Only the handwritten words go to the local model (the replacement, the
@@ -912,6 +916,34 @@ which mark to make where. Mark it up, then `rmsend edit --apply --calibrate`
 scores how well each mark and word was read, from the strokes and the model's
 readings, so the thresholds can be tuned to your handwriting without anyone
 looking at the page.
+
+### Word files
+
+A Word file works the same way, and its marks come back the way Word
+reviewers already know: as tracked changes and comments.
+
+```sh
+rmsend edit report.docx             # send it to /Edits
+rmsend edit --apply report.docx     # writes "report (red pen).docx" beside it
+```
+
+Open `report (red pen).docx` in Word and use **Review → Accept / Reject**.
+`report.docx` itself is never changed, and a second `--apply` writes
+`report (red pen 2).docx` rather than over the first copy.
+
+| Your mark | In Word |
+|---|---|
+| delete, replace, insert | tracked deletions and insertions, by "Red pen" |
+| a note, an unreadable mark | a comment on the passage |
+| `rephrase`, `tighten` and the rest | the model's first wording as a tracked change, and a comment with the other options |
+| `cut` beside a paragraph, a move, a new ¶ order | whole paragraphs deleted and put in again where they go, with their formatting |
+
+Changes are made run by run, so headings, styles, bold and italic, links and
+images stay as they were. Only the body's paragraphs are shown on the device:
+tables, text boxes, headers, footers and footnotes aren't, and stay as they
+are. A document that already has tracked changes is refused: accept or reject
+them first. `--list` works as for Markdown; `--critic` and `--patch` are for
+Markdown only.
 
 `rmsend pull` leaves red-pen documents alone.
 
@@ -1219,7 +1251,7 @@ min_points = 400
 | `rmsend paper [EDITION ...]` | make and send a daily paper ([options](#options-for-rmsend-paper-queue-and-schedule)) |
 | `rmsend journal [MONTH]` | make and send a month of journal pages ([settings](#journal-rmsend-journal)) |
 | `rmsend forms [FORM ...]` | make your note templates into forms and send them ([settings](#forms-rmsend-forms)) |
-| `rmsend edit FILE.md`, `--apply` | send a draft to mark up; bring the marks back as changes to review ([how](#red-pen-editing-rmsend-edit)) |
+| `rmsend edit FILE.md\|FILE.docx`, `--apply` | send a draft to mark up; bring the marks back as changes to review, or as tracked changes in a copy of a Word file ([how](#red-pen-editing-rmsend-edit)) |
 | `rmsend queue URL ...` | save articles for the next paper |
 | `rmsend ocr-compare DOCUMENT` | score local models on your handwriting ([how](#which-model-reads-your-writing-best-rmsend-ocr-compare)) |
 | `rmsend schedule install\|status\|remove` | make papers on a schedule |
