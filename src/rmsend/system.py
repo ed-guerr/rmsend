@@ -20,5 +20,5 @@ _LINUX = {
 
 def install_hint(tool: str) -> str:
     if tool == "rmapi":
-        return "see README.md (Installing rmapi)"
+        return "see docs/install.md (Install rmapi)"
     return (_MAC if IS_MAC else _LINUX).get(tool, f"install {tool}")

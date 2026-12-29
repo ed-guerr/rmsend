@@ -293,7 +293,7 @@ llama_mmproj = \"$dir/$MMPROJ_FILE\"
     fi
   fi
 else
-  note "skipped (later: ./install.sh --model, or see 'The local vision model' in the README)"
+  note "skipped (later: ./install.sh --model, or see 'The local vision model' in docs/pull.md)"
 fi
 
 # ---------------------------------------------------------------- schedule

@@ -30,7 +30,7 @@ class UploadError(RuntimeError):
 def rmapi_bin() -> str:
     path = shutil.which("rmapi")
     if not path:
-        raise UploadError("rmapi is not installed; see README.md (Installing rmapi)")
+        raise UploadError("rmapi is not installed; see docs/install.md (Install rmapi)")
     return path
 
 
