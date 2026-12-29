@@ -468,3 +468,59 @@ def test_queue_command(capsys):
     assert cli.main(["queue", "--list"]) == 0
     assert "[tech] https://example.com/a" in capsys.readouterr().out
     assert json.loads((paper.state_dir() / "paper.json").read_text())["queue"]
+
+
+VERGE_LIKE = b"""<?xml version="1.0"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+ <entry><title>The Aeon Pro is an elite controller for the gamer who has everything</title>
+  <link rel="alternate" href="https://v/review"/><category term="Accessory Reviews"/><category term="Gaming"/></entry>
+ <entry><title>Headphones are back to their best price</title>
+  <link rel="alternate" href="https://v/deal"/><category term="Deals"/></entry>
+ <entry><title>We made some big predictions for 2026. How did we do?</title>
+  <link rel="alternate" href="https://v/year"/><category term="Year in review"/></entry>
+ <entry><title>Court will review the merger</title>
+  <link rel="alternate" href="https://v/court"/><category term="Policy"/></entry>
+</feed>"""
+
+
+def test_skip_topics_leave_out_reviews_by_the_feeds_own_categories():
+    cat = paper.load_catalog({
+        "sources": {"v": {"url": "https://v/feed", "skip": ["\\breview(:|$)"],
+                          "skip_topics": ["(.+ )?reviews", "review", "deals"]}},
+        "editions": {"t": {"sources": ["v"]}}})
+    src = cat.sources["v"]
+    items = paper.parse_feed(src, VERGE_LIKE)
+    assert items[0].topics == ["Accessory Reviews", "Gaming"]
+    skipped = paper.skipper(src, cat.editions["t"])
+    assert [bool(skipped(c)) for c in items] == [True, True, False, False]
+    assert skipped(items[0]) == "topic: Accessory Reviews"
+
+
+def test_shipped_verge_and_ars_leave_out_reviews_and_deals():
+    cat = paper.load_catalog(None)
+    verge = paper.skipper(cat.sources["the-verge"], cat.editions["tech"])
+    ars = paper.skipper(cat.sources["ars-technica"], cat.editions["tech"])
+    c = lambda title, topics=(): paper.Candidate(cat.sources["the-verge"], title, "https://x", NOW,  # noqa: E731
+                                                 topics=list(topics))
+    assert verge(c("The Beats Powerbeats Pro 2 are $80 off, marking a new low price"))
+    assert verge(c("The Apple Watch Series 12 is back to its best price"))
+    assert verge(c("The Aeon Pro is an elite controller", ["Accessory Reviews", "Tech"]))
+    assert ars(c("Pixel 11 review: a better camera"))
+    assert not ars(c("We made some big predictions for 2026", ["Year in review"]))
+    assert not verge(c("Anthropic removes Claude feature", ["AI", "News", "Tech"]))
+
+
+def test_keep_topics_save_policy_news_from_a_product_filter():
+    cat = paper.load_catalog({
+        "sources": {"v": {"url": "https://v/feed"}},
+        "editions": {"t": {"sources": ["v"], "skip_topics": ["gadgets", "keyboards"],
+                           "keep_topics": ["policy", "law"]}}})
+    skipped = paper.skipper(cat.sources["v"], cat.editions["t"])
+    c = lambda *topics: paper.Candidate(cat.sources["v"], "A title", "https://x", NOW,  # noqa: E731
+                                        topics=list(topics))
+    assert skipped(c("Gaming", "Keyboards", "News")) == "topic: Keyboards"
+    assert skipped(c("Gadgets", "Law", "Meta", "News")) == ""     # Meta ordered to stop selling...
+    assert skipped(c("AI", "Tech")) == ""
+    joined = paper.combine(cat, ["t"])
+    assert joined.keep_topics == ["policy", "law"]
+

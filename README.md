@@ -439,7 +439,17 @@ included.)
 5. **Left out:**
    - articles you've already been sent (remembered for 90 days);
    - the same story from a second source;
-   - titles matching a `skip` pattern (The Verge skips deals and gift guides);
+   - titles matching a `skip` pattern, and articles the feed files under a
+     `skip_topics` category (The Verge and Ars Technica leave out product
+     reviews, deals and gift guides). To leave out product news altogether:
+
+     ```toml
+     [paper.editions.tech]
+     skip_topics = ["gadgets", "(.+ )?reviews", "hands-on", "deals", "keyboards",
+                    "laptops", "(smart)?phones", "wearables?", "tvs", "smart home"]
+     keep_topics = ["policy", "law", "security"]   # "Meta ordered to stop selling…" stays
+     ```
+
    - articles older than the source's `max_age_days` (2 days; 7 for blogs that post weekly);
    - pages that convert to under 200 words (teasers, paywalls, video pages);
    - Hacker News text-only posts (Ask HN, Tell HN), and stories under 250 points;
@@ -1147,6 +1157,8 @@ keeps its shipped value.
 | `minutes` | `45` | reading time to fill |
 | `schedule` | none (only on request) | when to make it: `daily 06:00`, `weekdays 06:30`, `weekends 08:00`, `mon,thu 07:00`, `monthly 1 08:00` |
 | `skip` | `[]` | title patterns to leave out, for every source of this edition |
+| `skip_topics` | `[]` | feed categories to leave out, for every source of this edition (see the source setting) |
+| `keep_topics` | `[]` | categories that keep an article a `skip_topics` match would leave out |
 | `translate` | `"off"` | `off`, `en` or `bilingual` for non-English sources |
 | `max_minutes` | half of `minutes` | longest article to take; longer ones are passed on to a long-read edition, or skipped |
 | `min_minutes` | `0` | shortest article to take (for long-read editions) |
@@ -1173,6 +1185,8 @@ keeps its shipped value.
 | `max_age_days` | `2` | ignore articles older than this |
 | `limit` | `3` | most articles from this source in one paper |
 | `skip` | `[]` | title patterns to leave out (regular expressions, any case) |
+| `skip_topics` | `[]` | the feed's own categories to leave out: each pattern must match a whole category name, any case (`["(.+ )?reviews", "deals"]`) |
+| `keep_topics` | `[]` | ...unless the article also has one of these (`["policy", "law"]`) |
 | `max_minutes` | the edition's | longest article to take from this source |
 | `read` | `true` | `false`: counts towards top stories, never fetched (sites that refuse automated reading) |
 | `min_points` | `250` | `hackernews` only: minimum points |

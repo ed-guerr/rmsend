@@ -65,6 +65,9 @@ class Source:
     max_minutes: int = 0       # longest article to take (0: the edition's)
     read: bool = True          # false: counts towards top stories, never fetched (paywalls)
     skip: list[str] = field(default_factory=list)   # title patterns (regex, any case)
+    skip_topics: list[str] = field(default_factory=list)  # feed categories to leave out
+                                                          # (whole name, regex, any case)
+    keep_topics: list[str] = field(default_factory=list)  # ...unless it also has one of these
 
 
 @dataclass
@@ -75,6 +78,8 @@ class Edition:
     minutes: int = 45
     schedule: str = ""         # e.g. "daily 06:00", "weekdays 06:30", "sat 08:00"
     skip: list[str] = field(default_factory=list)
+    skip_topics: list[str] = field(default_factory=list)
+    keep_topics: list[str] = field(default_factory=list)
     translate: str = "off"     # off | en | bilingual (non-English sources)
     max_minutes: int = 0       # longest article (0: half of minutes)
     min_minutes: int = 0       # shortest article (0: no limit)
@@ -211,6 +216,8 @@ def combine(cat: Catalog, names: list[str]) -> Edition:
         sources=list(dict.fromkeys(s for e in eds for s in e.sources)),
         minutes=sum(e.minutes for e in eds),
         skip=[p for e in eds for p in e.skip],
+        skip_topics=[p for e in eds for p in e.skip_topics],
+        keep_topics=[p for e in eds for p in e.keep_topics],
         translate=next((e.translate for e in eds if e.translate != "off"), "off"),
         max_minutes=max(e.longest for e in eds),
         min_minutes=min(e.min_minutes for e in eds),
@@ -357,6 +364,7 @@ class Candidate:
     waiting: bool = False      # passed on: too long for an earlier paper
     also: list = field(default_factory=list)       # top stories: the other outlets carrying it
     also_urls: list = field(default_factory=list)  # ...and their links
+    topics: list = field(default_factory=list)     # the feed's categories for it
 
 
 def _when(text: str) -> dt.datetime | None:
@@ -393,8 +401,29 @@ def parse_feed(source: Source, xml: bytes) -> list[Candidate]:
             continue
         date = next((_when(t.text) for t in (item.find(n) for n in
                      ("pubDate", "published", "updated", "date")) if t is not None), None)
-        out.append(Candidate(source, " ".join(title.text.split()), href, date))
+        topics = [" ".join((c.get("term") or c.text or "").split())
+                  for c in item.find_all("category")]
+        out.append(Candidate(source, " ".join(title.text.split()), href, date,
+                             topics=[t for t in topics if t]))
     return out
+
+
+def skipper(source: Source, edition: Edition):
+    """skipped(candidate) -> the reason to leave it out, or "" to keep it:
+    a title matching a `skip` pattern, or a feed category matching
+    `skip_topics` when none matches `keep_topics`."""
+    titles = [re.compile(p, re.I) for p in source.skip + edition.skip]
+    topics = [re.compile(p, re.I) for p in source.skip_topics + edition.skip_topics]
+    keep = [re.compile(p, re.I) for p in source.keep_topics + edition.keep_topics]
+
+    def skipped(c: Candidate) -> str:
+        if any(p.search(c.title) for p in titles):
+            return "title"
+        if any(p.fullmatch(t) for t in c.topics for p in keep):
+            return ""
+        hit = next((t for t in c.topics for p in topics if p.fullmatch(t)), None)
+        return f"topic: {hit}" if hit else ""
+    return skipped
 
 
 def fetch_source(source: Source, session: requests.Session, now: dt.datetime) -> list[Candidate]:
@@ -450,10 +479,10 @@ def candidates(edition: Edition, cat: Catalog, session: requests.Session, state:
         except (requests.RequestException, ValueError) as exc:
             report(f"! {source.name}: {exc}")
             continue
-        skip = [re.compile(p, re.I) for p in source.skip + edition.skip]
+        skipped = skipper(source, edition)
         fresh = [c for c in found
                  if norm_url(c.url) not in sent and norm_url(c.url) not in waiting_urls
-                 and not any(p.search(c.title) for p in skip)
+                 and not skipped(c)
                  and (c.published is None
                       or now - c.published <= dt.timedelta(
                           days=edition.max_age_days or source.max_age_days))]

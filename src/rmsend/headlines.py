@@ -123,12 +123,12 @@ def pick(edition, cat, session, state: dict, now: dt.datetime, fetch, report=pri
         except Exception as exc:  # noqa: BLE001 - one feed down doesn't stop the paper
             report(f"! {source.name}: {exc}")
             continue
-        skip = [re.compile(p, re.I) for p in source.skip + edition.skip]
+        skipped = paper.skipper(source, edition)
         age = dt.timedelta(days=edition.max_age_days or source.max_age_days)
         for place, c in enumerate(items):
             if c.published and now - c.published > age:
                 continue
-            if any(p.search(c.title) for p in skip):
+            if skipped(c):
                 continue
             found.append((c, place))
     stories = group(found)

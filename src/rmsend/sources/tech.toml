@@ -18,11 +18,16 @@ url = "https://lobste.rs/rss"
 [sources.ars-technica]
 name = "Ars Technica"
 url = "https://feeds.arstechnica.com/arstechnica/index"
+skip = ["\\breview(:|$)"]        # "Pixel 11 review: ..."
+skip_topics = ["(.+ )?reviews", "review"]
 
 [sources.the-verge]
 name = "The Verge"
 url = "https://www.theverge.com/rss/index.xml"
-skip = ["deal", "% off", "percent off", "gift", "best .* to buy"]
+skip = ["deal", "% off", "\\$\\d+ off", "percent off", "gift", "best .* to buy",
+        "(best|lowest|all-time low|new low) price", "\\breview(:|$)"]
+# The feed tags reviews ("Reviews", "Accessory Reviews") and shopping.
+skip_topics = ["(.+ )?reviews", "review", "deals", "verge shopping"]
 
 [sources.the-register]
 name = "The Register"
