@@ -152,3 +152,14 @@ def usb_upload(file: Path) -> str:
     if resp.status_code >= 400:
         raise UploadError(f"USB upload failed: HTTP {resp.status_code} {resp.text[:200]}")
     return file.stem
+
+
+def send(file: Path, how: str, folder: str, first_page_cover: bool = False) -> str:
+    """Put a file on the device the configured way ("cloud", "usb" or "none");
+    says what happened."""
+    if how == "cloud":
+        name = cloud_upload(file, folder, first_page_cover)
+        return f"uploaded to {folder.rstrip('/') or ''}/{name} (cloud)"
+    if how == "usb":
+        return f"uploaded {usb_upload(file)} over USB"
+    return "not uploaded"
