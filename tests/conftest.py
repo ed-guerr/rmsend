@@ -124,3 +124,17 @@ def book_pdf(tmp_path_factory) -> Path:
     out = d / "book.pdf"
     subprocess.run(["typst", "compile", str(src), str(out)], check=True)
     return out
+
+
+@pytest.fixture(autouse=True)
+def real_state_untouched():
+    """No test may write the real state folder (a real rmsend run at the same
+    time would trip this too)."""
+    real = Path("~/.local/state/rmsend").expanduser()
+
+    def stamps():
+        return {p: p.stat().st_mtime for p in real.rglob("*") if p.is_file()} if real.is_dir() else {}
+    before = stamps()
+    yield
+    changed = [str(p) for p, t in stamps().items() if before.get(p) != t]
+    assert not changed, f"a test wrote the real state: {changed}"

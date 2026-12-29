@@ -35,7 +35,10 @@ from . import marks, pagemap, rmdoc, upload, webclip
 from .config import Config
 from .ocr import MARGIN_PROMPT, NOTEBOOK_PROMPT, PROMPT_VERSION, OcrError
 
-STATE_PATH = Path(os.environ.get("RMSEND_STATE", "~/.local/state/rmsend/pull.json")).expanduser()
+def default_state_path() -> Path:
+    """pull's state file: read when it's needed, so RMSEND_STATE set later
+    (by a test, say) is honoured."""
+    return Path(os.environ.get("RMSEND_STATE", "~/.local/state/rmsend/pull.json")).expanduser()
 START = "<!-- rmsend:start (written by rmsend pull; changes inside are replaced) -->"
 END = "<!-- rmsend:end -->"
 BLOCK = re.compile(re.escape(START.split(" (")[0]) + r".*?" + re.escape(END), re.S)
@@ -250,7 +253,7 @@ def _tag(name: str) -> str:
 class Puller:
     def __init__(self, cfg: Config, *, use_ocr: bool = True, state_path: Path | None = None):
         self.cfg = cfg
-        self.state_path = state_path or STATE_PATH
+        self.state_path = state_path or default_state_path()
         self.state = self._load_state()
         self.ocr = cfg.model() if use_ocr else None
         self.ocr_warned = False
