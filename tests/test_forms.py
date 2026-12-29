@@ -71,10 +71,11 @@ def test_parse_fields_and_sections():
 
 def test_settings():
     s = forms.load_settings({})
-    assert [t.name for t in s.types] == ["Idea", "Research", "Decision", "Book", "Project"]
+    assert [t.name for t in s.types] == ["Idea", "Research", "Decision", "Book", "Project",
+                                       "Meeting", "Interview"]
     assert forms.device_folder(s, forms.find_type(s, "idea")) == "/Forms/Ideas"
     mine = forms.load_settings({"templates": "~/T", "folder": "/Notes/",
-                                "types": {"Idea": "Templ_Idea", "Book": {"template": "Templ_Book",
+                                "types": {"Idea": "Idea Template", "Book": {"template": "Book Template",
                                                                          "color": "#112233"}}})
     assert mine.folder == "/Notes" and mine.types[1].colour == "#112233"
     assert forms.device_folder(mine, mine.types[0]) == "/Notes/Idea"
@@ -135,6 +136,21 @@ def test_bundled_forms_build(tmp_path):
             assert forms.read_layout(pdf)["type"] == t.name
             assert pdf.page_count == len([x for x in forms.parse(forms.template_text(s, t)).sections
                                           if not x.lead and x.kind != "checks"])
+
+
+def test_meeting_and_interview_forms():
+    s = forms.load_settings({})
+    meeting = forms.parse(forms.template_text(s, forms.find_type(s, "Meeting")))
+    assert [(f.key, f.kind) for f in meeting.fields] == [
+        ("attendees", "text"), ("project", "text"), ("kind", "choice")]
+    assert [(x.name, x.kind) for x in meeting.sections] == [
+        ("Agenda", "blocks"), ("Notes", "lines"), ("Decisions", "lines"),
+        ("Actions", "todo"), ("Follow-up", "lines")]
+    interview = forms.parse(forms.template_text(s, forms.find_type(s, "Interview")))
+    assert [(f.key, f.kind) for f in interview.fields][-2:] == [("stage", "choice"), ("rating", "stars")]
+    assert [(x.name, x.kind) for x in interview.sections] == [
+        ("Prep", "blocks"), ("Their Questions", "lines"), ("My Questions", "lines"),
+        ("Impressions", "blocks"), ("Next Steps", "todo"), ("Follow-up", "blocks")]
 
 
 def test_not_a_form(two_column_pdf):

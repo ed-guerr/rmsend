@@ -108,8 +108,8 @@ ocr_api_key_env = "LM_API_TOKEN"
 # folder = "/Forms"                   # each form gets a folder under this
 #
 # [forms.types]                       # name = template file, device folder, colour
-# Idea = { template = "Templ_Idea", folder = "Ideas" }
-# Decision = { template = "Templ_Decision", folder = "Decisions", colour = "#b3202a" }
+# Idea = { template = "Idea Template", folder = "Ideas" }
+# Decision = { template = "Decision Template", folder = "Decisions", colour = "#b3202a" }
 '''
 
 

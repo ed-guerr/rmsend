@@ -748,7 +748,7 @@ arrives as "December 2026 (2)".
 
 ## Forms: `rmsend forms`
 
-Your note templates (Obsidian templates such as `Templ_Idea.md`), made into
+Your note templates (Obsidian templates such as `Idea Template.md`), made into
 pages to write on. Each form goes into its own folder on the device:
 
 ```
@@ -757,7 +757,9 @@ pages to write on. Each form goes into its own folder on the device:
 ├── Research/    + New Research
 ├── Decisions/   + New Decision
 ├── Books/       + New Book
-└── Projects/    + New Project
+├── Projects/    + New Project
+├── Meetings/    + New Meeting
+└── Interviews/  + New Interview
 ```
 
 To write a note, duplicate "+ New Idea" on the Move, rename the copy (for
@@ -796,12 +798,12 @@ templates = "~/Notes/Templates"     # your templates folder ("" = rmsend's own)
 folder = "/Forms"
 
 [forms.types]                       # name = template file, device folder, colour
-Idea = { template = "Templ_Idea", folder = "Ideas" }
-Decision = { template = "Templ_Decision", folder = "Decisions", colour = "#b3202a" }
+Idea = { template = "Idea Template", folder = "Ideas" }
+Decision = { template = "Decision Template", folder = "Decisions", colour = "#b3202a" }
 ```
 
-Without `[forms]`, rmsend uses its own Idea, Research, Decision, Book and
-Project templates. A form is sent again only when its template (or the device
+Without `[forms]`, rmsend uses its own Idea, Research, Decision, Book,
+Project, Meeting and Interview (job interviews you go to) templates. A form is sent again only when its template (or the device
 or `ink`) changes; `--again` sends it anyway. A new version arrives next to the
 old one ("+ New Idea (2)"), so delete the old one yourself. rmsend never
 changes or deletes anything on the device.
@@ -829,7 +831,7 @@ yours and rmsend leaves it alone, wherever you move it.
 
 ```toml
 [forms.types]
-Book = { template = "Templ_Book", folder = "Books", notes = "2 - Source Material" }
+Book = { template = "Book Template", folder = "Books", notes = "Sources" }
 ```
 
 `notes` is a folder in your vault (relative to the vault, or a full path).

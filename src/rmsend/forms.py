@@ -1,6 +1,6 @@
 """Forms: pages to write a note on, made from your vault's note templates.
 
-Each template (an Obsidian template like Templ_Idea.md) becomes a PDF: the
+Each template (an Obsidian template like Idea Template.md) becomes a PDF: the
 title and front matter fields on the first page, then every `##` section on a
 page of its own. On the Move you duplicate the form, rename the copy and
 write; `rmsend pull` turns the copy into a note made from the same template.
@@ -40,6 +40,8 @@ TYPES = {
     "Decision": {"template": "Decision", "folder": "Decisions", "colour": "#b3202a"},
     "Book": {"template": "Book", "folder": "Books", "colour": "#1f7a4d"},
     "Project": {"template": "Project", "folder": "Projects", "colour": "#6b3fb0"},
+    "Meeting": {"template": "Meeting", "folder": "Meetings", "colour": "#0e7c86"},
+    "Interview": {"template": "Interview", "folder": "Interviews", "colour": "#8a6a00"},
 }
 COLOURS = ["#d4570f", "#1d4fa0", "#b3202a", "#1f7a4d", "#6b3fb0", "#0e7c86", "#8a6a00", "#a02c7a"]
 
@@ -81,7 +83,7 @@ def load_settings(data: dict | None) -> Settings:
     raw = data.get("types", TYPES if not templates else None)
     if not raw or not isinstance(raw, dict):
         raise ValueError('[forms]: list your forms under types, e.g. '
-                         'types = { Idea = { template = "Templ_Idea", folder = "Ideas" } }')
+                         'types = { Idea = { template = "Idea Template", folder = "Ideas" } }')
     types = []
     for i, (name, spec) in enumerate(raw.items()):
         if isinstance(spec, str):
