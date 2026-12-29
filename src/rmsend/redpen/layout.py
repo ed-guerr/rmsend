@@ -273,7 +273,7 @@ def _locate(pdf, src: Source, cols: dict, key_page: int | None = None) -> tuple[
 
 def build(text: str, name: str, out_dir: Path, *, device: devices.Device = devices.DEVICES["move"],
           ink_mode: str = "vivid", round_: int = 1, changed: set[int] | None = None,
-          practice: list | None = None) -> Built:
+          practice: list | None = None, doc_id: str = "") -> Built:
     """The edit PDF for a Markdown text, with everything apply needs embedded."""
     import pymupdf
 
@@ -309,7 +309,7 @@ def build(text: str, name: str, out_dir: Path, *, device: devices.Device = devic
         if ink_mode != "normal":
             ink.enhance(made, tmp / "ink.pdf", ink_mode)
             made = tmp / "ink.pdf"
-        meta = {"version": LAYOUT_VERSION, "name": name, "title": title, "round": round_,
+        meta = {"version": LAYOUT_VERSION, "id": doc_id, "name": name, "title": title, "round": round_,
                 "sha": sha(text), "source": text, "device": device.name,
                 "page": {"width": w, "height": h}, "columns": cols, "pages": pages,
                 "words": words, "lines": lines, "labels": labels, "key_page": key_page,

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import shutil
 import sys
 import tempfile
@@ -14,6 +13,7 @@ import requests
 
 from . import config as config_mod
 from . import devices, ink, pdftools, render, upload, webclip
+from . import sent as sent_mod
 from .notes import load_note
 
 USAGE = """\
@@ -341,6 +341,11 @@ def paper_command(argv: list[str], cfg) -> int:
                 return False, str(exc)
         if how != "none":
             paper.mark_sent(made.articles, edition, made.passed)
+            records = sent_mod.load()
+            records.put(made.id, "paper", edition.id, replace=False, name=made.name,
+                        folder=folder)
+            records.prune("paper", paper.KEEP_DAYS)   # as long as their manifests are kept
+            sent_mod.save(records)
         note = f", {len(made.passed)} saved for a long-read paper" if made.passed else ""
         return True, f"{len(made.articles)} articles{note}"
 
@@ -409,7 +414,7 @@ def make_journal(cfg, year: int, month: int, how: str | None = None, folder: str
 
 
 def forms_command(argv: list[str], cfg) -> int:
-    from . import forms, paper
+    from . import forms
 
     p = argparse.ArgumentParser(
         prog="rmsend forms",
@@ -449,12 +454,7 @@ def forms_command(argv: list[str], cfg) -> int:
     how = args.upload or cfg.upload
     device = devices.get(args.device or cfg.device)
     ink_mode = args.ink or cfg.ink
-    state_path = paper.state_dir() / "forms.json"
-    try:
-        state = json.loads(state_path.read_text())
-    except (OSError, ValueError):
-        state = {}
-    sent = state.setdefault("sent", {})
+    records = sent_mod.load()
     failed = 0
     for t in chosen:
         print(t.name)
@@ -462,16 +462,19 @@ def forms_command(argv: list[str], cfg) -> int:
             text = forms.template_text(settings, t)
             mark = forms.fingerprint(text, device, ink_mode, t)
             where = forms.device_folder(settings, t)
-            out = forms.build(settings, t, cfg.output_path / "forms", device, ink_mode)
+            source = f"{where}/{t.name}"
+            doc_id = sent_mod.new_id()
+            out = forms.build(settings, t, cfg.output_path / "forms", device, ink_mode, doc_id)
             print(f"  file: {out}")
-            if how != "none" and sent.get(f"{where}/{t.name}") == mark and not args.again:
+            found = records.find(forms.KIND, source)
+            if how != "none" and found and found[1].get("fingerprint") == mark and not args.again:
                 print(f"  unchanged since it was sent to {where} (--again to send it anyway)")
                 continue
             print(f"  {send(out, how, where)}")
             if how != "none":
-                sent[f"{where}/{t.name}"] = mark
-                state_path.parent.mkdir(parents=True, exist_ok=True)
-                state_path.write_text(json.dumps(state, indent=1))
+                records.put(doc_id, forms.KIND, source, name=t.name, folder=where,
+                            fingerprint=mark)
+                sent_mod.save(records)
         except (render.RenderError, upload.UploadError, OSError, ValueError) as exc:
             print(f"  error: {exc}", file=sys.stderr)
             failed += 1

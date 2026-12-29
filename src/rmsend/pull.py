@@ -255,6 +255,15 @@ class Puller:
         self.cfg = cfg
         self.state_path = state_path or default_state_path()
         self.state = self._load_state()
+        # Handwriting already read, by what was written and how it was asked:
+        # cache/handwriting.json beside the state (safe to delete). It was in
+        # pull.json before; that is read once.
+        self.cache_path = self.state_path.parent / "cache" / "handwriting.json"
+        try:
+            self.cache = json.loads(self.cache_path.read_text())
+        except (OSError, ValueError):
+            self.cache = {}
+        self.cache = {**self.state.pop("ocr", {}), **self.cache}
         self.ocr = cfg.model() if use_ocr else None
         self.ocr_warned = False
         self.missed = False  # some handwriting went unread: retry this doc next time
@@ -263,16 +272,18 @@ class Puller:
         try:
             return json.loads(self.state_path.read_text())
         except (OSError, ValueError):
-            return {"docs": {}, "ocr": {}}
+            return {"docs": {}}
 
     def save_state(self) -> None:
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         self.state_path.write_text(json.dumps(self.state, indent=1))
+        self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+        self.cache_path.write_text(json.dumps(self.cache, indent=1, ensure_ascii=False))
 
     def read(self, img, prompt: str, key: str) -> str | None:
         """Cached handwriting recognition; None when no model is available."""
-        if key in self.state["ocr"]:
-            return self.state["ocr"][key]
+        if key in self.cache:
+            return self.cache[key]
         if self.ocr is None:
             self.missed = True
             return None
@@ -284,7 +295,7 @@ class Puller:
                 self.ocr_warned = True
             self.missed = True
             return None
-        self.state["ocr"][key] = text
+        self.cache[key] = text
         return text
 
     def process(self, path: Path, entry_path: str = "") -> Path | None:

@@ -114,15 +114,12 @@ from .review import (  # noqa: F401
     backup,
     changed_ranges,
     changed_tokens,
-    load_state,
     parse_options,
     practice,
     preview,
     review,
     rewrite_prompt,
-    save_state,
     score,
-    state_path,
 )
 from .source import (  # noqa: F401
     CALLOUT,

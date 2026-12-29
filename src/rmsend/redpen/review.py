@@ -1,12 +1,11 @@
 """Rewording with the local model, the practice page and its score, the review
-in the terminal, and what was sent (edits.json, backups).
+in the terminal, and backups of what was changed.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import difflib
-import json
 import re
 from pathlib import Path
 
@@ -253,24 +252,6 @@ def _ask(ask, prompt: str, keys: str) -> str:
 
 
 # ---------------------------------------------------------------------- state
-
-
-def state_path() -> Path:
-    from ..paper import state_dir
-    return state_dir() / "edits.json"
-
-
-def load_state() -> dict:
-    try:
-        return json.loads(state_path().read_text())
-    except (OSError, ValueError):
-        return {"files": {}}
-
-
-def save_state(state: dict) -> None:
-    p = state_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(state, indent=1))
 
 
 def backup(path: Path, text: str) -> Path:

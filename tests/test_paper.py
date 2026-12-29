@@ -369,7 +369,7 @@ def test_make_builds_bundle_and_manifest(fake_feed, tmp_path):
     out, arts = made.pdf, made.articles
     assert out.name == "2026-12-26-T Paper.pdf" and len(arts) == 2
     doc = pymupdf.open(out)
-    assert doc.metadata["subject"] == "rmsend-paper:2026-12-26-T Paper"
+    assert doc.metadata["subject"] == f"rmsend-paper:{made.id}" and made.name == "2026-12-26-T Paper"
     cover = doc[0].get_text()  # no pictures in the fake feed: a cover of headlines
     assert "Saturday, December 26, 2026" in cover and "2 articles" in cover
     assert "Alpha story" in cover
@@ -467,7 +467,7 @@ def test_queue_command(capsys):
     assert cli.main(["queue", "https://example.com/a", "-e", "tech"]) == 0
     assert cli.main(["queue", "--list"]) == 0
     assert "[tech] https://example.com/a" in capsys.readouterr().out
-    assert json.loads((paper.state_dir() / "paper.json").read_text())["queue"]
+    assert json.loads((paper.state_dir() / "history.json").read_text())["queue"]
 
 
 VERGE_LIKE = b"""<?xml version="1.0"?>

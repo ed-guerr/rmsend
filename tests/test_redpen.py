@@ -8,7 +8,7 @@ import pymupdf
 import pytest
 from rmscene import scene_items as si
 
-from rmsend import cli, redpen, rmdoc
+from rmsend import cli, redpen, rmdoc, sent
 
 DRAFT = """---
 title: Why I write on paper
@@ -319,8 +319,8 @@ def test_edit_send_and_apply_critic(isolated_config, tmp_path, monkeypatch, caps
     monkeypatch.setattr(cli.upload, "cloud_upload", lambda f, folder, *a: uploads.append((f, folder)) or f.stem)
     assert cli.main(["edit", str(note), "--ink", "normal", "--cloud"]) == 0
     assert uploads[0][1] == "/Edits" and uploads[0][0].name == "Edit - Why I write on paper.pdf"
-    state = redpen.load_state()
-    assert state["files"][str(note.resolve())]["name"] == "Edit - Why I write on paper"
+    doc_id, rec = sent.load().find("edit", str(note.resolve()))
+    assert rec["name"] == "Edit - Why I write on paper" and rec["round"] == 1
 
     built = redpen.Built(uploads[0][0], None)
     with pymupdf.open(built.path) as pdf:

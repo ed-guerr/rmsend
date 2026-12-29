@@ -9,17 +9,15 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .. import devices, upload
+from .. import devices, sent, upload
 
 PRACTICE_KEY = "(practice)"
 
 
 def send_draft(args, cfg) -> int:
-    import datetime as dt
-
     from .. import redpen, redpen_docx
 
-    state = redpen.load_state()
+    records = sent.load()
     if args.calibrate:
         text, expected = redpen.practice()
         key, name, path = PRACTICE_KEY, "Red pen practice", None
@@ -34,15 +32,17 @@ def send_draft(args, cfg) -> int:
         else:
             text, expected = path.read_text(encoding="utf-8"), None
         key, name = str(path), path.stem
-    rec = state["files"].get(key, {})
+    found = records.find(redpen.KIND, key)
+    rec = found[1] if found else {}
     round_ = rec.get("round", 0) + 1
+    doc_id = sent.new_id()
     changed = None
     if path is not None and not redpen_docx.is_docx(path) and rec.get("applied_sha") == redpen.sha(text):
         changed = redpen.changed_tokens(text, rec.get("changed", []))
     device = devices.get(args.device or cfg.device)
     built = redpen.build(text, name, cfg.output_path / "edits", device=device,
                          ink_mode=args.ink or cfg.ink, round_=round_, changed=changed,
-                         practice=expected)
+                         practice=expected, doc_id=doc_id)
     print(name if path is None else str(path))
     print(f"  file: {built.path}")
     if built.meta.get("missing"):
@@ -58,20 +58,12 @@ def send_draft(args, cfg) -> int:
         print(f"  {upload.send(built.path, how, folder)}")
         doc_name = built.path.stem
     if how != "none":
-        state["files"][key] = {**rec, "name": doc_name, "folder": folder, "round": round_,
-                               "sha": redpen.sha(text), "sent": dt.date.today().isoformat()}
-        redpen.save_state(state)
+        records.put(doc_id, redpen.KIND, key, name=doc_name, folder=folder, round=round_,
+                    sha=redpen.sha(text))
+        sent.save(records)
         print("  when you've marked it up: rmsend edit --apply "
               + ("--calibrate" if path is None else f"\"{args.file}\""))
     return 0
-
-
-def _fetch(rec: dict, tmp: Path) -> Path:
-    from .. import pull
-
-    folder, name = rec["folder"], rec["name"]
-    entry = pull.Entry("", name, f"{folder.rstrip('/')}/{name}", "", [])
-    return pull.download(entry, tmp)
 
 
 def apply_marks(args, cfg) -> int:
@@ -80,15 +72,16 @@ def apply_marks(args, cfg) -> int:
     from .. import model_server, redpen, rmdoc
     from ..pull import Puller
 
-    state = redpen.load_state()
+    records = sent.load()
     key = PRACTICE_KEY if args.calibrate else str(args.file.expanduser().resolve())
-    rec = state["files"].get(key)
+    found = records.find(redpen.KIND, key)
+    doc_id, rec = found if found else (None, None)
     with tempfile.TemporaryDirectory(prefix="rmsend-edit-") as t:
         if args.rmdoc:
             doc_path = args.rmdoc
         elif rec:
             print(f"fetching {rec['folder']}/{rec['name']}")
-            doc_path = _fetch(rec, Path(t))
+            doc_path = sent.fetch(rec, Path(t))
         else:
             print("error: this file hasn't been sent for editing (rmsend edit FILE), "
                   "or use --rmdoc", file=sys.stderr)
@@ -99,6 +92,9 @@ def apply_marks(args, cfg) -> int:
     if meta is None:
         print("error: that document isn't a red-pen edit", file=sys.stderr)
         return 1
+    if doc_id and meta.get("id") and meta["id"] != doc_id:
+        print("  ! the document there isn't the one sent last (an earlier round?): reading "
+              "its marks against the text it carries", file=sys.stderr)
     lay = redpen.Layout(meta)
     marks, notes, warnings = redpen.find_marks(lay, doc)
     strokes = sum(len(p.pen_lines) for p in doc.pages)
@@ -131,7 +127,7 @@ def apply_marks(args, cfg) -> int:
     path = args.file.expanduser().resolve()
     from .. import redpen_docx
     if redpen_docx.is_docx(path):
-        return _apply_docx(args, path, changes, meta, puller, state, key)
+        return _apply_docx(args, path, changes, meta, puller, records, doc_id)
     current = path.read_text(encoding="utf-8")
     original = meta["source"]
     remap = redpen.Remap(original, current)
@@ -184,7 +180,7 @@ def apply_marks(args, cfg) -> int:
                 current.splitlines(keepends=True), new.splitlines(keepends=True),
                 f"a/{path.name}", f"b/{path.name}"))
             return 0
-        return _write(path, current, new, state, key)
+        return _write(path, current, new, records, doc_id)
     if not sys.stdin.isatty():
         print("error: reviewing needs a terminal; use --critic, --patch or --list",
               file=sys.stderr)
@@ -212,10 +208,10 @@ def apply_marks(args, cfg) -> int:
     if not edits:
         print("no changes accepted; the file is unchanged")
         return 0
-    return _write(path, current, redpen.apply(current, edits), state, key)
+    return _write(path, current, redpen.apply(current, edits), records, doc_id)
 
 
-def _apply_docx(args, path: Path, changes, meta: dict, puller, state: dict, key: str) -> int:
+def _apply_docx(args, path: Path, changes, meta: dict, puller, records, doc_id) -> int:
     """A Word file's marks: tracked changes and comments in a copy of it."""
     import datetime as dt
 
@@ -253,17 +249,16 @@ def _apply_docx(args, path: Path, changes, meta: dict, puller, state: dict, key:
         return 0
     out = redpen_docx.output_path(path)
     w = redpen_docx.write(current, plan, out)
-    rec = state["files"].setdefault(key, {})
-    rec["applied"] = dt.date.today().isoformat()
-    rec["output"] = str(out)
-    redpen.save_state(state)
+    if doc_id:
+        records.update(doc_id, applied=dt.date.today().isoformat(), output=str(out))
+        sent.save(records)
     print(f"wrote {out}\n  {w.changes} tracked change{'s' if w.changes != 1 else ''}, "
           f"{w.comments} comment{'s' if w.comments != 1 else ''}: open it in Word and use "
           f"Review → Accept or Reject. {path.name} is unchanged.")
     return 0
 
 
-def _write(path: Path, current: str, new: str, state: dict, key: str) -> int:
+def _write(path: Path, current: str, new: str, records, doc_id) -> int:
     from .. import redpen
 
     if new == current:
@@ -271,9 +266,9 @@ def _write(path: Path, current: str, new: str, state: dict, key: str) -> int:
         return 0
     saved = redpen.backup(path, current)
     path.write_text(new, encoding="utf-8")
-    rec = state["files"].setdefault(key, {})
-    rec["applied_sha"] = redpen.sha(new)
-    rec["changed"] = redpen.changed_ranges(current, new)
-    redpen.save_state(state)
+    if doc_id:
+        records.update(doc_id, applied_sha=redpen.sha(new),
+                       changed=redpen.changed_ranges(current, new))
+        sent.save(records)
     print(f"wrote {path}\n  backup: {saved}")
     return 0

@@ -312,11 +312,18 @@ def is_due(edition: Edition, state: dict, now: dt.datetime) -> bool:
 # -------------------------------------------------------------------- state
 
 
+HISTORY = "history.json"     # articles sent, the queue, long reads waiting, schedule runs
+
+
 def load_state() -> dict:
-    try:
-        state = json.loads((state_dir() / "paper.json").read_text())
-    except (OSError, ValueError):
-        state = {}
+    """The papers' history (history.json; paper.json before it, read once)."""
+    state = {}
+    for name in (HISTORY, "paper.json"):
+        try:
+            state = json.loads((state_dir() / name).read_text())
+            break
+        except (OSError, ValueError):
+            continue
     for key, empty in (("sent", {}), ("queue", []), ("waiting", []), ("scheduled", {}),
                        ("results", {})):
         state.setdefault(key, empty)
@@ -326,9 +333,11 @@ def load_state() -> dict:
 def save_state(state: dict) -> None:
     cutoff = (dt.date.today() - dt.timedelta(days=KEEP_DAYS)).isoformat()
     state["sent"] = {u: d for u, d in state["sent"].items() if d >= cutoff}
-    path = state_dir() / "paper.json"
+    path = state_dir() / HISTORY
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(state, indent=1))
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=1))
+    tmp.replace(path)
 
 
 def norm_url(url: str) -> str:
@@ -942,10 +951,12 @@ def doc_name(edition: Edition, day: dt.date, settings: Settings | None = None) -
     return name
 
 
-def save_manifest(name: str, edition: Edition, articles: list[Article], pages, work: Path) -> Path:
+def save_manifest(name: str, edition: Edition, articles: list[Article], pages, work: Path,
+                  doc_id: str = "") -> Path:
     """What pull needs to file highlights under each article: its page range
-    and the article as a Markdown note (pictures kept beside it)."""
-    folder = state_dir() / "papers" / name
+    and the article as a Markdown note (pictures kept beside it). Kept in
+    papers/ID (papers made before ids: papers/NAME)."""
+    folder = state_dir() / "papers" / (doc_id or name)
     if folder.exists():
         shutil.rmtree(folder)
     folder.mkdir(parents=True)
@@ -957,7 +968,7 @@ def save_manifest(name: str, edition: Edition, articles: list[Article], pages, w
         items.append({"title": a.clip.title, "url": a.clip.url, "source": a.candidate.source.name,
                       "first_page": first, "last_page": last,
                       "note": webclip.render(a.clip)})
-    data = {"name": name, "edition": edition.id, "made": dt.datetime.now().isoformat(),
+    data = {"id": doc_id, "name": name, "edition": edition.id, "made": dt.datetime.now().isoformat(),
             "articles": items}
     (folder / "manifest.json").write_text(json.dumps(data, indent=1, ensure_ascii=False))
     _prune_manifests()
@@ -973,7 +984,8 @@ def _prune_manifests() -> None:
 
 
 def find_manifest(pdf_subject: str) -> dict | None:
-    """The manifest named in a bundle's PDF subject ("rmsend-paper:NAME")."""
+    """The manifest named in a paper's PDF subject: "rmsend-paper:ID", or
+    "rmsend-paper:NAME" for papers made before ids."""
     if not pdf_subject.startswith("rmsend-paper:"):
         return None
     folder = state_dir() / "papers" / pdf_subject.split(":", 1)[1]
@@ -1026,6 +1038,8 @@ class Made:
     pdf: Path
     articles: list[Article]
     passed: list[Article]       # too long here: saved for a long-read edition
+    id: str = ""                # in the PDF's subject ("rmsend-paper:ID") and sent.json
+    name: str = ""
 
 
 def pass_up_to(edition: Edition, cat: Catalog) -> int:
@@ -1094,8 +1108,10 @@ def make(edition: Edition, cat: Catalog, cfg, work: Path, *, translate: str | No
             cover_file = make_cover(edition, articles, day, session, work, device, report)
         except Exception as exc:  # noqa: BLE001 - a paper without a cover beats no paper
             report(f"! no cover ({exc})")
+    from .sent import new_id
+    doc_id = new_id()
     doc = render.Doc(title=title, body=body, resource_dir=work,
-                     subject=f"rmsend-paper:{name}", cover_file=cover_file)
+                     subject=f"rmsend-paper:{doc_id}", cover_file=cover_file)
     cfg.output_path.mkdir(parents=True, exist_ok=True)
     out = cfg.output_path / f"{name}.pdf"
     render.to_pdf(doc, out, device=device)
@@ -1104,8 +1120,8 @@ def make(edition: Edition, cat: Catalog, cfg, work: Path, *, translate: str | No
         ink.enhance(out, tmp, cfg.ink)
         shutil.copyfile(tmp, out)
     if edition.articles:  # a briefing alone has no article pages to file highlights under
-        save_manifest(name, edition, articles, article_pages(out, len(articles)), work)
-    return Made(out, articles, passed)
+        save_manifest(name, edition, articles, article_pages(out, len(articles)), work, doc_id)
+    return Made(out, articles, passed, doc_id, name)
 
 
 def add_summaries(articles: list[Article], cfg, report=print) -> str:

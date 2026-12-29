@@ -395,8 +395,10 @@ def fingerprint(text: str, device: devices.Device, ink_mode: str, t: FormType) -
 
 
 def build(s: Settings, t: FormType, out_dir: Path,
-          device: devices.Device = devices.DEVICES["move"], ink_mode: str = "vivid") -> Path:
-    """The form's PDF, with its layout and template embedded for pull."""
+          device: devices.Device = devices.DEVICES["move"], ink_mode: str = "vivid",
+          doc_id: str = "") -> Path:
+    """The form's PDF, with its layout and template embedded for pull. Every copy
+    made from it on the device carries the same layout, and so the same id."""
     import pymupdf
 
     typst = require("typst")
@@ -409,7 +411,7 @@ def build(s: Settings, t: FormType, out_dir: Path,
     out = out_dir / f"{form_name(t)}.pdf"
     data = {"title": form_name(t), "colour": t.colour, "pitch": PITCH, "pages": plan["pages"],
             "page": {"width": device.width_mm, "height": device.height_mm}}
-    meta = {"version": LAYOUT_VERSION, "type": t.name, "template_name": t.template,
+    meta = {"version": LAYOUT_VERSION, "id": doc_id, "type": t.name, "template_name": t.template,
             "template": text, "device": device.name, "page": data["page"],
             "fields": [f.__dict__ for f in tpl.fields],
             "sections": [s_.__dict__ for s_ in tpl.sections],

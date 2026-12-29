@@ -170,11 +170,15 @@ min_points = 400
 | `~/Documents/rmsend/` (`output_dir`) | every PDF and EPUB rmsend made, papers included; journals in `journal/`, forms in `forms/`, red-pen drafts in `edits/` |
 | `markdown_dir` and its `attachments/` | saved articles and their images; pulled highlights |
 | `notebooks_dir` | pulled handwritten notebooks and filled-in forms |
-| `~/.local/state/rmsend/pull.json` | what `pull` has seen, and cached transcriptions |
-| `~/.local/state/rmsend/paper.json` | links already sent, your queue, schedule results |
-| `~/.local/state/rmsend/forms.json` | which version of each form was sent |
-| `~/.local/state/rmsend/edits.json`, `redpen-backup/` | drafts sent for red-pen editing; backups made before changes were written |
+| `~/.local/state/rmsend/sent.json` | every document rmsend expects back (red-pen edits, forms, papers), by the id each one carries: what it was made from, its name and folder on the device |
+| `~/.local/state/rmsend/history.json` | for papers: links already sent, your queue, long reads waiting, schedule results |
+| `~/.local/state/rmsend/pull.json` | which device documents `pull` has seen |
+| `~/.local/state/rmsend/cache/handwriting.json` | handwriting already read (safe to delete: it's read again) |
 | `~/.local/state/rmsend/papers/` | each paper's article copies, for `pull` (kept 90 days) |
+| `~/.local/state/rmsend/redpen-backup/` | your files as they were before red-pen changes were written |
+
+(`edits.json`, `forms.json` and `paper.json` are from before `sent.json` and
+`history.json`: they were read into those once and are no longer used.)
 | `~/.local/state/rmsend/paper.log` | the schedule's output |
 | `~/Library/LaunchAgents/com.rmsend.paper.plist` (macOS) | the schedule's job (after `rmsend schedule install`) |
 | `~/.config/systemd/user/rmsend-paper.timer` and `.service` (Linux) | the schedule's job |
