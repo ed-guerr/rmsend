@@ -272,6 +272,14 @@ def render_page(doc: RmDoc, page: Page, *, pdf: pymupdf.Document | None = None,
     return img
 
 
+def points_box(points) -> pymupdf.Rect:
+    """The box around some points. (Not `Rect() | point`: an empty Rect is at
+    (0, 0), and joining a point to it stretches it from the page's corner.)"""
+    pts = list(points)
+    return pymupdf.Rect(min(p.x for p in pts), min(p.y for p in pts),
+                        max(p.x for p in pts), max(p.y for p in pts))
+
+
 def marker_text(page: Page, pdf: pymupdf.Document) -> list[tuple[str, str]]:
     """Words under freehand highlighter strokes on a PDF page, with their colour."""
     if page.pdf_page is None or page.pdf_page >= len(pdf):
@@ -280,10 +288,8 @@ def marker_text(page: Page, pdf: pymupdf.Document) -> list[tuple[str, str]]:
     words = src.get_text("words")
     passages = []
     for line in page.marker_lines:
-        band = pymupdf.Rect()
-        for p in line.points:
-            band |= pymupdf.Point(*ink_to_pt(p.x, p.y, src.rect.width))
-        band = band + (-2, -4, 2, 4)
+        band = points_box(pymupdf.Point(*ink_to_pt(p.x, p.y, src.rect.width))
+                          for p in line.points) + (-2, -4, 2, 4)
         hit = [w for w in words if pymupdf.Rect(w[:4]).intersects(band)
                and pymupdf.Rect(w[:4]).get_area() > 0
                and (pymupdf.Rect(w[:4]) & band).get_area() > 0.3 * pymupdf.Rect(w[:4]).get_area()]
