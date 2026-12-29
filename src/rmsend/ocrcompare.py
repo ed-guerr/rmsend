@@ -1,5 +1,9 @@
-"""rmsend ocr-compare: read one document's handwriting with several local
-models and score each against what you meant to write.
+"""Choosing a handwriting model: read one document's handwriting with several
+local models and score each against what you meant to write. A development
+tool, not an everyday command:
+
+    python -m rmsend.ocrcompare 'OCR test' --truth wrote.txt \\
+        --model qwen=~/models/qwen.gguf,~/models/mmproj-qwen.gguf
 
 Each model gets its own llama-server on a spare port, started and stopped
 here, so a server you already run is never used or touched. Nothing is cached:
@@ -167,3 +171,76 @@ def compare(cfg, doc: rmdoc.RmDoc, models: list[Model], truth: str | None,
         print("No --truth given: compare the texts above (or type what you wrote into a file "
               "and pass --truth FILE for scores).")
     return 0 if all(r[3] is not None for r in rows) else 1
+
+
+# ---------------------------------------------------------------- command line
+
+
+def main(argv: list[str] | None = None, cfg=None) -> int:
+    """python -m rmsend.ocrcompare DOC --model NAME=GGUF,MMPROJ ..."""
+    import argparse
+    import sys
+
+    from . import config, upload
+
+    cfg = cfg or config.load()
+
+    p = argparse.ArgumentParser(
+        prog="python -m rmsend.ocrcompare",
+        description="Read one document's handwriting with several local models (each on its "
+                    "own llama-server) and score them against what you wrote.",
+        epilog="Example: python -m rmsend.ocrcompare 'OCR test' --truth wrote.txt "
+               "--model qwen=~/models/qwen.gguf,~/models/mmproj-qwen.gguf")
+    p.add_argument("document", help="a document on the device (part of its path), or an .rmdoc file")
+    p.add_argument("--truth", type=Path,
+                   help="a text file with what you wrote (title, then each section, top to bottom)")
+    p.add_argument("--model", action="append", default=[], metavar="NAME=GGUF[,MMPROJ]",
+                   help="a model to try; repeat for more (default: the config's llama_model)")
+    p.add_argument("--no-current", action="store_true",
+                   help="don't include the config's own model")
+    args = p.parse_args(argv)
+    try:
+        models = [parse_model(m) for m in args.model]
+    except ValueError as exc:
+        print(f"ocrcompare: {exc}", file=sys.stderr)
+        return 2
+    current = current_model(cfg)
+    if current and not args.no_current and all(
+            Path(m.gguf).expanduser() != Path(current.gguf).expanduser() for m in models):
+        models.insert(0, current)
+    if not models:
+        print("ocrcompare: no models: pass --model NAME=GGUF,MMPROJ", file=sys.stderr)
+        return 2
+    truth = args.truth.read_text(encoding="utf-8") if args.truth else None
+    try:
+        return _run(cfg, args, models, truth)
+    except upload.UploadError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+
+def _run(cfg, args, models, truth) -> int:
+    import sys
+    import tempfile
+
+    from . import pull
+
+    with tempfile.TemporaryDirectory(prefix="rmsend-ocr-") as t:
+        if Path(args.document).suffix == ".rmdoc" and Path(args.document).is_file():
+            path = Path(args.document)
+        else:
+            wanted = args.document.lower()
+            found = [e for e in pull.list_documents() if wanted in e.path.lower()]
+            if len(found) != 1:
+                names = ", ".join(e.path for e in found[:8]) or "none"
+                print(f"ocrcompare: {len(found)} documents match {args.document!r} "
+                      f"({names}): be more specific", file=sys.stderr)
+                return 2
+            print(found[0].path)
+            path = pull.download(found[0], Path(t))
+        doc = rmdoc.load(path)
+        return compare(cfg, doc, models, truth, cfg.output_path / "ocr-compare")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

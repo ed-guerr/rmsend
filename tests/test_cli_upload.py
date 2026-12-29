@@ -155,3 +155,38 @@ def test_rmapi_token_where_rmapi_keeps_it(platform, expected, tmp_path, monkeypa
     assert upload.token_path() == tmp_path / ".rmapi"
     monkeypatch.setenv("RMAPI_CONFIG", str(tmp_path / "elsewhere.conf"))
     assert upload.token_path() == tmp_path / "elsewhere.conf"
+
+
+def test_layout_option_and_config(tmp_path, one_column_pdf, isolated_config, monkeypatch):
+    seen = []
+    monkeypatch.setattr(cli.pdftools, "sideways",
+                        lambda path, out, **kw: seen.append(("sideways", kw["rotate"], kw["verify"]))
+                        or cli.shutil.copyfile(path, out) or out)
+    monkeypatch.setattr(cli.pdftools, "crop",
+                        lambda path, out: seen.append(("crop",)) or cli.shutil.copyfile(path, out) or out)
+    # --layout original with normal ink sends the file as it is
+    assert cli.main([str(one_column_pdf), "--layout", "original", "--ink", "normal"]) == 0
+    assert not (tmp_path / "out" / "plain.pdf").exists() and seen == []
+    assert cli.main([str(one_column_pdf), "--ink", "normal"]) == 0          # default: crop
+    assert cli.main([str(one_column_pdf), "--layout", "sideways", "--ink", "normal"]) == 0
+    # the config sets the layout and the rare settings
+    isolated_config.write_text(isolated_config.read_text()
+                               + 'layout = "sideways"\nturned = true\ncheck = false\n')
+    assert cli.main([str(one_column_pdf), "--ink", "normal"]) == 0
+    assert seen == [("crop",), ("sideways", 0, True), ("sideways", 90, False)]
+    # old spellings still work
+    assert cli.main([str(one_column_pdf), "--no-crop", "--ink", "normal"]) == 0
+    assert len(seen) == 3
+    isolated_config.write_text(isolated_config.read_text().replace('"sideways"', '"zoom"'))
+    with pytest.raises(ValueError, match="layout"):
+        config.load(isolated_config)
+
+
+def test_rare_options_stay_out_of_the_help(capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    out = capsys.readouterr().out
+    assert "--layout" in out
+    for hidden in ("--reflow", "--sideways", "--turned", "--no-check", "--no-crop",
+                   "--no-save-md", "--full-page", "--notes-margin"):
+        assert hidden not in out

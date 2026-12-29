@@ -26,7 +26,6 @@ rmsend journal [MONTH]   a month of planner pages to write on (see rmsend journa
 rmsend forms [FORM]      note templates as forms to duplicate and write on (see rmsend forms -h)
 rmsend edit FILE        send a Markdown or Word draft to mark up with a red pen; --apply brings the marks back
 rmsend queue URL  save an article for the next paper
-rmsend ocr-compare DOC   score local models on your handwriting (see rmsend ocr-compare -h)
 rmsend schedule install|status|remove   make papers on time (launchd on macOS, systemd on Linux)
 """
 
@@ -56,25 +55,23 @@ def build_parser() -> argparse.ArgumentParser:
                         "thicker letters) or vivid (default: bold + stronger colours, "
                         "bolder figures)")
     p.add_argument("-f", "--folder", help="device folder for cloud uploads (default: /Inbox)")
-    p.add_argument("--notes-margin", action=argparse.BooleanOptionalAction, default=None,
-                   help="wide right margin for handwritten notes")
-    layout = p.add_mutually_exclusive_group()
-    layout.add_argument("--reflow", action="store_true",
-                        help="PDFs: turn two-column papers into one column")
-    layout.add_argument("--sideways", action="store_true",
-                        help="PDFs: wide strips for reading with the device turned sideways")
-    p.add_argument("--turned", action="store_true",
-                   help="with --sideways: store strips as upright pages turned a quarter "
-                        "(for readers that don't rotate wide pages)")
-    p.add_argument("--no-check", action="store_true",
-                   help="PDFs: skip comparing --reflow/--sideways output with the original")
-    p.add_argument("--no-crop", action="store_true", help="PDFs: send as they are")
-    p.add_argument("--no-save-md", action="store_true",
-                   help="articles: don't save the Markdown note")
+    p.add_argument("--layout", choices=config_mod.LAYOUTS,
+                   help="PDFs: crop (margins trimmed, default), original (as it is), reflow "
+                        "(two-column papers into one column) or sideways (wide strips for "
+                        "the device turned sideways)")
     p.add_argument("-t", "--tag", action="append", default=[],
                    help="articles: extra tag for the saved note; repeatable")
-    p.add_argument("--full-page", action="store_true",
-                   help="articles: convert the whole page, not just the detected article")
+    # Rarely needed: settings in the config (notes_margin, turned, check, save_markdown),
+    # or these, which still work but stay out of the help.
+    p.add_argument("--reflow", dest="layout", action="store_const", const="reflow", help=argparse.SUPPRESS)
+    p.add_argument("--sideways", dest="layout", action="store_const", const="sideways", help=argparse.SUPPRESS)
+    p.add_argument("--no-crop", dest="layout", action="store_const", const="original", help=argparse.SUPPRESS)
+    p.add_argument("--notes-margin", action=argparse.BooleanOptionalAction, default=None,
+                   help=argparse.SUPPRESS)
+    p.add_argument("--turned", action="store_true", default=None, help=argparse.SUPPRESS)
+    p.add_argument("--no-check", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--no-save-md", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--full-page", action="store_true", help=argparse.SUPPRESS)
     return p
 
 
@@ -125,7 +122,7 @@ def article(url: str, args, cfg, session, tmp: Path) -> Path:
                               tags=tuple(args.tag), keep_data_images=True)
     fallback = urlparse(final_url).netloc
 
-    md_dir = None if args.no_save_md else cfg.markdown_path
+    md_dir = None if args.no_save_md or not cfg.save_markdown else cfg.markdown_path
     if md_dir:
         md_dir.mkdir(parents=True, exist_ok=True)
         note = _note_path(md_dir, webclip.note_filename(page.clip.title, fallback), final_url)
@@ -172,9 +169,13 @@ def markdown_file(path: Path, args, cfg) -> Path:
     return _render_doc(load_note(path), args, cfg, path.stem)
 
 
+def _layout(args, cfg) -> str:
+    return args.layout or cfg.layout
+
+
 def pdf_file(path: Path, args, cfg, tmp: Path) -> Path:
     mode = _ink(args, cfg)
-    if args.no_crop and not (args.reflow or args.sideways) and mode == "normal":
+    if _layout(args, cfg) == "original" and mode == "normal":
         return path
     out = _output_for(cfg, path.stem, "document", ".pdf")
     if mode != "normal":
@@ -195,22 +196,23 @@ def pdf_file(path: Path, args, cfg, tmp: Path) -> Path:
 
 
 def _lay_out(path: Path, out: Path, args, cfg) -> Path:
-    if args.no_crop and not (args.reflow or args.sideways):
+    layout = _layout(args, cfg)
+    check = cfg.check and not args.no_check
+    if layout == "original":
         shutil.copyfile(path, out)
         return out
     report = lambda msg: print(f"  {msg}")  # noqa: E731
-    if args.sideways:
+    if layout == "sideways":
+        turned = cfg.turned if args.turned is None else args.turned
         return pdftools.sideways(path, out, device=_device(args, cfg),
-                                 rotate=90 if args.turned else 0,
-                                 verify=not args.no_check, report=report)
-    if args.reflow:
+                                 rotate=90 if turned else 0, verify=check, report=report)
+    if layout == "reflow":
         device = _device(args, cfg)
         if device.name == "Paper Pro":
             print("  note: on the 11.8\" Paper Pro, reflowed columns show text about twice its "
                   "printed size; plain cropping is often easier to read")
         try:
-            return pdftools.reflow(path, out, device=device, verify=not args.no_check,
-                                   report=report)
+            return pdftools.reflow(path, out, device=device, verify=check, report=report)
         except pdftools.NotTwoColumn as exc:
             print(f"  doesn't look like a two-column paper ({exc}); cropping margins instead")
     return pdftools.crop(path, out)
@@ -523,63 +525,6 @@ def edit_command(argv: list[str], cfg) -> int:
         return 1
 
 
-def ocr_compare_command(argv: list[str], cfg) -> int:
-    from . import ocrcompare
-
-    p = argparse.ArgumentParser(
-        prog="rmsend ocr-compare",
-        description="Read one document's handwriting with several local models (each on its "
-                    "own llama-server) and score them against what you wrote.",
-        epilog="Example: rmsend ocr-compare 'OCR test' --truth wrote.txt "
-               "--model qwen=~/models/qwen.gguf,~/models/mmproj-qwen.gguf")
-    p.add_argument("document", help="a document on the device (part of its path), or an .rmdoc file")
-    p.add_argument("--truth", type=Path,
-                   help="a text file with what you wrote (title, then each section, top to bottom)")
-    p.add_argument("--model", action="append", default=[], metavar="NAME=GGUF[,MMPROJ]",
-                   help="a model to try; repeat for more (default: the config's llama_model)")
-    p.add_argument("--no-current", action="store_true",
-                   help="don't include the config's own model")
-    args = p.parse_args(argv)
-    try:
-        models = [ocrcompare.parse_model(m) for m in args.model]
-    except ValueError as exc:
-        print(f"rmsend ocr-compare: {exc}", file=sys.stderr)
-        return 2
-    current = ocrcompare.current_model(cfg)
-    if current and not args.no_current and all(
-            Path(m.gguf).expanduser() != Path(current.gguf).expanduser() for m in models):
-        models.insert(0, current)
-    if not models:
-        print("rmsend ocr-compare: no models: pass --model NAME=GGUF,MMPROJ", file=sys.stderr)
-        return 2
-    truth = args.truth.read_text(encoding="utf-8") if args.truth else None
-    try:
-        return _ocr_compare(cfg, args, models, truth)
-    except upload.UploadError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
-
-
-def _ocr_compare(cfg, args, models, truth) -> int:
-    from . import ocrcompare, pull, rmdoc
-
-    with tempfile.TemporaryDirectory(prefix="rmsend-ocr-") as t:
-        if Path(args.document).suffix == ".rmdoc" and Path(args.document).is_file():
-            path = Path(args.document)
-        else:
-            wanted = args.document.lower()
-            found = [e for e in pull.list_documents() if wanted in e.path.lower()]
-            if len(found) != 1:
-                names = ", ".join(e.path for e in found[:8]) or "none"
-                print(f"rmsend ocr-compare: {len(found)} documents match {args.document!r} "
-                      f"({names}): be more specific", file=sys.stderr)
-                return 2
-            print(found[0].path)
-            path = pull.download(found[0], Path(t))
-        doc = rmdoc.load(path)
-        return ocrcompare.compare(cfg, doc, models, truth, cfg.output_path / "ocr-compare")
-
-
 def due_journal(cfg, state: dict, now) -> bool | None:
     """The scheduled journal (`[journal] schedule`), if its time has come:
     made once for the coming month, never twice. None if it wasn't due."""
@@ -711,8 +656,7 @@ def main(argv: list[str] | None = None) -> int:
         return pull_command(argv[1:], cfg)
     commands = {"paper": paper_command, "journal": journal_command, "forms": forms_command,
                 "edit": edit_command,
-                "queue": queue_command, "ocr-compare": ocr_compare_command,
-                "schedule": schedule_command}
+                "queue": queue_command, "schedule": schedule_command}
     if argv[:1] and argv[0] in commands:
         try:
             return commands[argv[0]](argv[1:], cfg)

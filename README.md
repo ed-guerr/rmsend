@@ -16,8 +16,8 @@ rmsend is an independent project, not affiliated with or endorsed by reMarkable 
 |---|---|---|
 | read a web article on the Move, without ads or menus | `rmsend <url>` | [Web articles](#web-articles) |
 | read or mark up one of your Markdown/Obsidian notes | `rmsend note.md` | [Markdown notes](#markdown-notes) |
-| read a two-column research paper at a readable size | `rmsend paper.pdf --reflow` | [Two-column papers](#two-column-papers---reflow) |
-| read a book or technical PDF at print size | `rmsend book.pdf --sideways` | [Books](#books-and-one-column-pdfs---sideways) |
+| read a two-column research paper at a readable size | `rmsend paper.pdf --layout reflow` | [Two-column papers](#two-column-papers---layout-reflow) |
+| read a book or technical PDF at print size | `rmsend book.pdf --layout sideways` | [Books](#books-and-one-column-pdfs---layout-sideways) |
 | make faint text and washed-out colours stand out | automatic (`ink`) | [Text contrast](#text-contrast---ink) |
 | get a morning bundle of tech or world news | `rmsend paper` | [Daily paper](#daily-paper-rmsend-paper) |
 | keep a monthly journal: habits, sleep, expenses, weeks, books | `rmsend journal` | [Journal](#journal-rmsend-journal) |
@@ -215,7 +215,7 @@ device ──► rmsend pull ──► highlights, margin notes and notebooks in
 |---|---|
 | a web address | the article is extracted, saved as a Markdown note with its images, and turned into a PDF |
 | `.md` / `.markdown` | the note is turned into a PDF |
-| `.pdf` | margins cropped (default), or `--reflow` / `--sideways` |
+| `.pdf` | margins cropped (default), or `--layout reflow` / `sideways` / `original` |
 | `.epub` | uploaded as it is |
 
 ### Web articles
@@ -242,10 +242,12 @@ Options that only matter for articles:
 | Flag | What it does |
 |---|---|
 | `--epub` / `--pdf` | make an EPUB or a PDF (default: `format` in the config, `pdf`) |
-| `--no-save-md` | don't save the Markdown note, just send the PDF |
 | `-t`, `--tag TAG` | add a tag to the saved note; repeat for more |
-| `--full-page` | convert the whole page, not only the detected article (for pages where detection misses content) |
-| `--notes-margin` / `--no-notes-margin` | a wide right margin for handwriting (default: `notes_margin`) |
+
+Rarer choices are settings in the config: `save_markdown = false` to send
+the PDF without saving the note, `notes_margin = true` for a wide right
+margin to write in. (`--full-page`, still accepted, converts the whole page
+when the article detection misses content.)
 
 ### Markdown notes
 
@@ -257,8 +259,8 @@ Front matter becomes a title block (title, authors, source, date). Obsidian
 syntax is translated: `[[links]]` become plain text, `![[image.png]]` embeds
 become the image (found anywhere in the vault), embedded notes become an
 "[embedded: name]" placeholder, callouts become quotes with their label in
-bold, and `%%comments%%` are dropped. `--epub` and `--notes-margin` work here
-too. (Notes you send aren't saved again; they're already yours.)
+bold, and `%%comments%%` are dropped. `--epub` and the `notes_margin` setting
+work here too. (Notes you send aren't saved again; they're already yours.)
 
 ### PDFs
 
@@ -268,13 +270,13 @@ text looks like 5 pt. rmsend has three ways to deal with that:
 | Command | Best for | What happens |
 |---|---|---|
 | `rmsend file.pdf` | most PDFs | white margins cropped |
-| `rmsend paper.pdf --reflow` | two-column research papers | rearranged into one screen-shaped column |
-| `rmsend book.pdf --sideways` | books, reports, one-column technical PDFs | cut into wide strips, read with the device turned sideways |
+| `rmsend paper.pdf --layout reflow` | two-column research papers | rearranged into one screen-shaped column |
+| `rmsend book.pdf --layout sideways` | books, reports, one-column technical PDFs | cut into wide strips, read with the device turned sideways |
 
 In every case text stays real text: sharp, searchable and highlightable.
 Nothing is re-typeset; each piece is a copy of part of the original page.
 
-#### Two-column papers (`--reflow`)
+#### Two-column papers (`--layout reflow`)
 
 rmsend finds the gap between the columns and stacks the columns into one,
 keeping full-width parts (title, abstract, wide figures) in reading order and
@@ -283,13 +285,14 @@ Full-width parts are scaled down to the column width (pinch to zoom). On the
 11.8" Paper Pro a reflowed column shows text at about twice its printed size,
 so plain cropping is often easier there.
 
-#### Books and one-column PDFs (`--sideways`)
+#### Books and one-column PDFs (`--layout sideways`)
 
 Held sideways, the Move is 163 mm wide: about the width of a printed text
-column. `--sideways` cuts each page into strips at the gaps between lines and
+column. `--layout sideways` cuts each page into strips at the gaps between lines and
 stacks them onto wide pages, so text shows at about its printed size. On the
-Move the wide pages turn with the device. (`--turned` stores them as upright
-pages turned a quarter, for readers that don't rotate wide pages.)
+Move the wide pages turn with the device. (The `turned = true` setting stores
+them as upright pages turned a quarter, for readers that don't rotate wide
+pages.)
 
 Where it cuts:
 
@@ -304,19 +307,21 @@ Where it cuts:
 **Every page is checked** against the original: every word must land in
 exactly one strip, and the strips must carry the same amount of ink as the
 page (a missing image or clipped drawing shows up here). A page that fails is
-sent cropped instead, and rmsend tells you which. `--reflow` uses the same
+sent cropped instead, and rmsend tells you which. `--layout reflow` uses the same
 rules and checks. Checking takes about a minute for a 600-page book;
-`--no-check` skips it.
+the `check = false` setting skips it.
 
 Options that only matter for PDFs:
 
-| Flag | What it does |
+| `--layout` | What it does |
 |---|---|
-| `--reflow` | two-column paper → one column |
-| `--sideways` | one-column PDF → wide strips |
-| `--turned` | with `--sideways`: upright pages turned a quarter instead of wide pages |
-| `--no-check` | skip comparing `--reflow` / `--sideways` output with the original |
-| `--no-crop` | don't crop margins. Contrast (`ink`) still applies; with `--ink normal` too, the original file is sent untouched |
+| `crop` (default) | margins cropped |
+| `reflow` | two-column paper → one column |
+| `sideways` | one-column PDF → wide strips |
+| `original` | margins kept. Contrast (`ink`) still applies; with `--ink normal` too, the original file is sent untouched |
+
+The `layout` setting changes the default. (`--reflow`, `--sideways` and
+`--no-crop` still work as short forms.)
 
 ### Text contrast (`--ink`)
 
@@ -372,15 +377,13 @@ had open, usually *My files* (`--folder` doesn't apply).
 | `-f`, `--folder FOLDER` | cloud uploads | `/Inbox` (`folder`) | device folder |
 | `-d`, `--device move\|pro` | PDFs made or resized | `move` (`device`) | screen size |
 | `--ink normal\|dark\|bold\|vivid` | all PDFs | `vivid` (`ink`) | contrast |
-| `--notes-margin`, `--no-notes-margin` | articles, notes | off (`notes_margin`) | wide right margin |
-| `--reflow` | PDFs | | two columns → one |
-| `--sideways` | PDFs | | wide strips |
-| `--turned` | with `--sideways` | | upright pages turned a quarter |
-| `--no-check` | `--reflow`, `--sideways` | | skip the output checks |
-| `--no-crop` | PDFs | | don't crop margins |
-| `--no-save-md` | articles | | don't save the Markdown note |
+| `--layout crop\|original\|reflow\|sideways` | PDFs | `crop` (`layout`) | how the pages are laid out |
 | `-t`, `--tag TAG` | articles | | extra tag on the note; repeatable |
-| `--full-page` | articles | | convert the whole page |
+
+Settings with no option in the help: `notes_margin` (wide right margin on
+articles and notes), `turned` (sideways strips as upright pages), `check`
+(compare reflowed and sideways pages with the original) and `save_markdown`
+(keep the article's note).
 
 ---
 
@@ -1039,7 +1042,7 @@ about 10 GB) is the suggested reader: on a cursive test page it read words
 Gemma 4 12B got wrong ("OS", not "of"), and a two-page form takes about 13
 seconds on an M1 Max. Gemma 4 12B (about 7 GB) also works and is a little
 faster. Handwriting differs, so try models on your own with
-[`rmsend ocr-compare`](#which-model-reads-your-writing-best-rmsend-ocr-compare).
+[`python -m rmsend.ocrcompare`](#which-model-reads-your-writing-best).
 
 #### Starting the model automatically
 
@@ -1068,14 +1071,14 @@ llama_args = ["-c", "8192", "-ngl", "99"]   # the default
 - `rmsend doctor` shows whether the model is answering and how it would be
   started.
 
-#### Which model reads your writing best: `rmsend ocr-compare`
+#### Which model reads your writing best
 
 Handwriting differs a lot from person to person, so test models on your own.
 Write a paragraph or two on a form copy or a notebook page, type the same
 text into a file, and compare:
 
 ```sh
-rmsend ocr-compare "OCR test" --truth wrote.txt \
+python -m rmsend.ocrcompare "OCR test" --truth wrote.txt \
   --model gemma-4-12b=~/models/gemma-4-12B-it-QAT-Q4_0.gguf,~/models/mmproj-gemma-4-12B-it-QAT-BF16.gguf
 ```
 
@@ -1120,8 +1123,12 @@ file.
 | `device` | `"move"` | `move` (Paper Pro Move) or `pro` (Paper Pro) | `-d` |
 | `format` | `"pdf"` | `pdf` or `epub`, for articles and notes | `--pdf` `--epub` |
 | `ink` | `"vivid"` | `normal`, `dark`, `bold` or `vivid` | `--ink` |
-| `notes_margin` | `false` | wide right margin on articles and notes | `--notes-margin` |
-| `markdown_dir` | `"~/Documents/rmsend/articles"` | where article notes are saved and pulled highlights go; point it at a vault folder. `""` turns saving off | `--no-save-md` |
+| `notes_margin` | `false` | wide right margin on articles and notes | |
+| `layout` | `"crop"` | PDFs: `crop`, `original`, `reflow` or `sideways` | `--layout` |
+| `turned` | `false` | sideways strips stored as upright pages turned a quarter | |
+| `check` | `true` | compare reflowed and sideways pages with the original | |
+| `save_markdown` | `true` | keep each article's Markdown note in `markdown_dir` | |
+| `markdown_dir` | `"~/Documents/rmsend/articles"` | where article notes are saved and pulled highlights go; point it at a vault folder. `""` turns saving off | |
 | `output_dir` | `"~/Documents/rmsend"` | where made PDFs and EPUBs are kept | |
 | `notebooks_dir` | `"~/Documents/rmsend/notebooks"` | where `pull` puts handwritten notebooks | |
 | `ocr_url` | `"http://127.0.0.1:1234/v1"` | local model server (handwriting, translation) | |
@@ -1269,7 +1276,6 @@ min_points = 400
 | `rmsend forms [FORM ...]` | make your note templates into forms and send them ([settings](#forms-rmsend-forms)) |
 | `rmsend edit FILE.md\|FILE.docx`, `--apply` | send a draft to mark up; bring the marks back as changes to review, or as tracked changes in a copy of a Word file ([how](#red-pen-editing-rmsend-edit)) |
 | `rmsend queue URL ...` | save articles for the next paper |
-| `rmsend ocr-compare DOCUMENT` | score local models on your handwriting ([how](#which-model-reads-your-writing-best-rmsend-ocr-compare)) |
 | `rmsend schedule install\|status\|remove` | make papers on a schedule |
 | `rmsend pull [NAME ...]` | bring highlights, margin notes and notebooks into the vault ([options](#bringing-notes-back-rmsend-pull)) |
 | `rmsend setup` | pair with the reMarkable cloud (once) |
@@ -1306,8 +1312,8 @@ Every command takes `-h` for its help.
 | `move` (default) | Paper Pro Move, 7.3", 1696 × 954 at 264 ppi | 91.8 × 163.2 mm | 10 pt |
 | `pro` | Paper Pro, 11.8", 2160 × 1620 at 229 ppi | 179.7 × 239.6 mm | 11 pt |
 
-One page fills the screen, so text shows at its printed size. `--reflow` and
-`--sideways` also use the device's shape.
+One page fills the screen, so text shows at its printed size. `--layout reflow`
+and `sideways` also use the device's shape.
 
 ---
 
@@ -1346,7 +1352,7 @@ One page fills the screen, so text shows at its printed size. `--reflow` and
 | Uploaded, but not on the device | wake the device and let it sync; check the folder (`/Inbox`, or `/Daily` for papers) and its sort order |
 | An article fails with a site error (403, 530…) | the site blocks automated reading or needs a login; nothing to fix on your side |
 | An article comes out empty or partial | the page builds its content with JavaScript: try `--full-page` |
-| A `--sideways` page "sent cropped" | a check failed for that page, so it was sent whole instead of cut wrong |
+| A sideways page "sent cropped" | a check failed for that page, so it was sent whole instead of cut wrong |
 | Handwriting "not transcribed" | start LM Studio or llama-server (`rmsend doctor` shows whether it's reachable), then `rmsend pull` again |
 | A paper says "Not translated" | the local model (LM Studio or llama-server) wasn't running when it was made |
 | "ran out of room before answering" | the model's answer was cut off; with a thinking model, a server that ignores the request not to think. Load a non-thinking model, or turn thinking off in the server's settings |

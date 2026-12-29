@@ -113,6 +113,9 @@ ocr_api_key_env = "LM_API_TOKEN"
 '''
 
 
+LAYOUTS = ("crop", "original", "reflow", "sideways")
+
+
 @dataclass
 class Config:
     upload: str = "cloud"
@@ -121,6 +124,10 @@ class Config:
     device: str = "move"
     ink: str = "vivid"
     notes_margin: bool = False
+    layout: str = "crop"       # PDFs: crop | original | reflow | sideways (see --layout)
+    turned: bool = False       # sideways strips stored as upright pages turned a quarter
+    check: bool = True         # compare reflow/sideways output with the original
+    save_markdown: bool = True # articles: keep the Markdown note in markdown_dir
     markdown_dir: str = "~/Documents/rmsend/articles"
     output_dir: str = "~/Documents/rmsend"
     notebooks_dir: str = "~/Documents/rmsend/notebooks"
@@ -170,6 +177,8 @@ def load(path: Path | None = None) -> Config:
     if cfg.model_start not in ("off", "llama-server", "lmstudio"):
         raise ValueError(f"{path}: model_start must be off, llama-server or lmstudio, "
                          f"not {cfg.model_start!r}")
+    if cfg.layout not in LAYOUTS:
+        raise ValueError(f"{path}: layout must be {', '.join(LAYOUTS)}, not {cfg.layout!r}")
     if cfg.format not in ("pdf", "epub"):
         raise ValueError(f"{path}: format must be pdf or epub, not {cfg.format!r}")
     from . import forms

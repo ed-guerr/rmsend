@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from rmsend import cli, ocrcompare, rmdoc
+from rmsend import ocrcompare, rmdoc
 
 NOTEBOOK = Path(__file__).parent / "fixtures" / "move-notebook.rmdoc"
 
@@ -40,5 +40,5 @@ def test_compare_ranks_models(isolated_config, tmp_path, monkeypatch, capsys):
 
 
 def test_cli_needs_a_model(isolated_config, capsys):
-    assert cli.main(["ocr-compare", "x.rmdoc"]) == 2
+    assert ocrcompare.main(["x.rmdoc"]) == 2
     assert "no models" in capsys.readouterr().err
